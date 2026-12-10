@@ -20,5 +20,5 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api/cron|api/webhooks|_next/static|_next/image|favicon.ico|icon.svg).*)"],
+  matcher: ["/((?!api/cron|api/webhooks|_next/static|_next/image|favicon.ico|icon.svg|robots.txt).*)"],
 };
