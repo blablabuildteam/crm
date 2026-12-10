@@ -40,7 +40,7 @@ export async function syncApollo(maxPages = 5) {
         if (ev) {
           newEvents++;
           if (type === "replied") {
-            await notifySlack("acquisitie", `:incoming_envelope: Reply binnen van ${contact.firstName ?? ""} ${contact.lastName ?? ""} – nog beoordelen`, { Onderwerp: m.subject }, crmUrl(`/contacts/${contact.id}`));
+            await notifySlack("acquisitie", `:incoming_envelope: Reply binnen van ${contact.firstName ?? ""} ${contact.lastName ?? ""} – nog beoordelen`, { Onderwerp: m.subject }, crmUrl(`/people/${contact.id}`));
           }
         }
       }

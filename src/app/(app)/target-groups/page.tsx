@@ -19,7 +19,7 @@ export default async function TargetGroups() {
   }).from(schema.targetGroups).orderBy(desc(schema.targetGroups.createdAt));
   return (
     <>
-      <h1 className="text-2xl font-semibold">Doelgroepen</h1>
+      <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Doelgroepen</h1>
       <Card title="Alle doelgroepen">
         <Table head={["Naam", "Bedrijven", "Invalshoek"]} rows={groups.map(({ g, companies }) => [<A key="a" href={`/target-groups/${g.id}`}>{g.name}</A>, companies, g.angle ?? "–"])} />
       </Card>

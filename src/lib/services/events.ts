@@ -79,7 +79,7 @@ export async function handleReply(input: { contactId: string; text: string; subj
     await notifySlack("acquisitie", `:fire: *Positieve reply* van ${ctx.contact?.firstName ?? ""} ${ctx.contact?.lastName ?? ""} (${ctx.company?.name ?? "?"})`, {
       Functie: ctx.contact?.title, Samenvatting: cls.summary, "Volgende stap": cls.suggested_next_step,
       Variant: ctx.variant ? `${ctx.variant.variantKey} – ${ctx.variant.variantName}` : null,
-    }, crmUrl(`/contacts/${input.contactId}`));
+    }, crmUrl(`/people/${input.contactId}`));
   } else if (cls.label === "unsubscribe") {
     await recordEvent({ contactId: input.contactId, type: "unsubscribed", source: "ai", externalId: `${ev.id}:unsub` });
   } else if (cls.label === "not_interested") {
@@ -100,7 +100,7 @@ export async function handleMeetingBooked(input: { email: string; startsAt?: str
   await notifySlack("vibecheck", `:calendar: *Vibe check ingepland* met ${ctx?.contact ? `${ctx.contact.firstName ?? ""} ${ctx.contact.lastName ?? ""}` : input.email}${ctx?.company ? ` (${ctx.company.name})` : ""}`, {
     Wanneer: input.startsAt, Variant: ctx?.variant ? `${ctx.variant.variantKey} – ${ctx.variant.variantName}` : null,
     Bron: c ? "outbound" : "onbekend contact (inbound?)",
-  }, c ? crmUrl(`/contacts/${c.id}`) : undefined);
+  }, c ? crmUrl(`/people/${c.id}`) : undefined);
   await notifySlack("acquisitie", `:white_check_mark: Nieuwe vibe check geboekt: ${ctx?.company?.name ?? input.email}`);
 }
 

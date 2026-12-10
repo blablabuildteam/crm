@@ -32,6 +32,15 @@ export const companies = pgTable("companies", {
   linkedinUrl: text("linkedin_url"),
   /** Vrije context voor personalisatie (bijv. recente nieuws, vacatures, tech stack). */
   enrichment: jsonb("enrichment").$type<Record<string, unknown>>(),
+  /** "They have options": wat gebruiken ze nu? (concurrent, spreadsheet, intern team...) */
+  currentSolution: text("current_solution"),
+  /** Concrete, geverifieerde aanleiding om nu te mailen (vacature, review, launch, groei...). */
+  trigger: text("trigger"),
+  triggerType: text("trigger_type"), // hiring | review | launch | funding | growth | website | other
+  triggerUrl: text("trigger_url"),
+  /** Claude-research: alleen feiten uit de bron + suggesties, nooit mailtekst. */
+  aiResearch: jsonb("ai_research").$type<Record<string, unknown>>(),
+  notes: text("notes"),
   stage: stageEnum("stage").notNull().default("sourced"),
   ownerEmail: text("owner_email"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -53,6 +62,21 @@ export const contacts = pgTable("contacts", {
   email: text("email"),
   emailStatus: text("email_status"), // verified / guessed / unavailable (Apollo)
   linkedinUrl: text("linkedin_url"),
+  city: text("city"),
+  country: text("country"),
+  phone: text("phone"),
+  /** Overige Apollo-velden (departments, headline, employment history...). */
+  apolloData: jsonb("apollo_data").$type<Record<string, unknown>>(),
+  /**
+   * De persoonlijke openingszin, door een MENS geschreven (naam/project/plek, echt en specifiek).
+   * Gaat als {{vibe_hook}} naar Apollo. Zonder hook geen inschrijving in varianten die er één vereisen.
+   */
+  hook: text("hook"),
+  /** AI-concept (volgens de playbook-regels), wacht op goedkeuring door een mens. */
+  hookDraft: jsonb("hook_draft").$type<{ hook: string; email: string; format: string; facts_used: string[]; issues: string[]; at: string }>(),
+  hookBy: text("hook_by"),
+  hookAt: timestamp("hook_at", { withTimezone: true }),
+  notes: text("notes"),
   stage: stageEnum("stage").notNull().default("sourced"),
   /** Grondslag voor contact (AVG): bijv. "gerechtvaardigd belang B2B", "opt-in". */
   lawfulBasis: text("lawful_basis"),
@@ -104,8 +128,12 @@ export const variants = pgTable("variants", {
   hypothesis: text("hypothesis"),
   subject: text("subject"),
   body: text("body"),
-  /** Instructie voor Claude om een persoonlijke openingszin te schrijven. */
-  personalizationPrompt: text("personalization_prompt"),
+  /** nine_word | bad_review | job_post | teardown | custom (zie /playbook) */
+  format: text("format").notNull().default("custom"),
+  /** Alleen contacten met een door een mens geschreven hook inschrijven. */
+  requiresHook: boolean("requires_hook").notNull().default(true),
+  /** Wat er in deze variant anders is dan in de controle (test één ding tegelijk). */
+  testedVariable: text("tested_variable"),
   apolloSequenceId: text("apollo_sequence_id"),
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -116,7 +144,8 @@ export const enrollments = pgTable("enrollments", {
   contactId: uuid("contact_id").notNull().references(() => contacts.id, { onDelete: "cascade" }),
   campaignId: uuid("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   variantId: uuid("variant_id").notNull().references(() => variants.id),
-  personalizedOpener: text("personalized_opener"),
+  /** Snapshot van de hook zoals die naar Apollo ging. */
+  hookSnapshot: text("hook_snapshot"),
   status: text("status").notNull().default("pending"), // pending | pushed | active | finished | stopped | failed
   error: text("error"),
   enrolledAt: timestamp("enrolled_at", { withTimezone: true }).notNull().defaultNow(),

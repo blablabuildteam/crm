@@ -30,7 +30,12 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
         apolloOrgId: o.id, name: o.name, domain: o.primary_domain ?? null, industry: o.industry ?? null,
         employeeCount: o.estimated_num_employees ?? null, country: o.country ?? null, city: o.city ?? null,
         linkedinUrl: o.linkedin_url ?? null,
-        enrichment: { description: o.short_description, keywords: o.keywords?.slice(0, 15), tech: o.technology_names?.slice(0, 15) },
+        enrichment: {
+          description: o.short_description, keywords: o.keywords?.slice(0, 20),
+          tech: (o.technology_names ?? o.current_technologies?.map((t) => t.name))?.slice(0, 25),
+          founded: o.founded_year, revenue: o.annual_revenue_printed, funding: o.total_funding_printed,
+          fundingStage: o.latest_funding_stage, lastFundingDate: o.latest_funding_round_date, website: o.website_url,
+        },
       }).onConflictDoUpdate({
         target: companies.apolloOrgId,
         set: { name: o.name, employeeCount: o.estimated_num_employees ?? null, updatedAt: sql`now()` },
@@ -48,10 +53,17 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
         companyId, apolloPersonId: p.id, firstName: p.first_name ?? null, lastName: p.last_name ?? null,
         title: p.title ?? null, seniority: p.seniority ?? null, email: p.email ?? null,
         emailStatus: p.email_status ?? null, linkedinUrl: p.linkedin_url ?? null,
+        city: p.city ?? null, country: p.country ?? null, phone: p.phone_numbers?.[0]?.sanitized_number ?? null,
+        apolloData: { headline: p.headline, departments: p.departments, subdepartments: p.subdepartments, twitter: p.twitter_url, photo: p.photo_url, history: p.employment_history?.slice(0, 5) },
         lawfulBasis: "gerechtvaardigd belang (B2B), zie README",
       }).onConflictDoUpdate({
         target: contacts.apolloPersonId,
-        set: { email: p.email ?? null, emailStatus: p.email_status ?? null, title: p.title ?? null, updatedAt: sql`now()` },
+        set: {
+          email: p.email ?? null, emailStatus: p.email_status ?? null, title: p.title ?? null,
+          city: p.city ?? null, country: p.country ?? null,
+          apolloData: { headline: p.headline, departments: p.departments, subdepartments: p.subdepartments, twitter: p.twitter_url, photo: p.photo_url, history: p.employment_history?.slice(0, 5) },
+          updatedAt: sql`now()`,
+        },
       });
       contactCount++;
     }

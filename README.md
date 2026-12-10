@@ -8,7 +8,7 @@ Acquisitie-CRM: bedrijven sourcen uit **Apollo**, in **doelgroepen** zetten, **v
 Apollo (zoeken + verrijken) ──► Doelgroep ──► Campagne ──► Varianten A/B/C
                                                     │
                        per contact: variant kiezen (Thompson sampling)
-                       + Claude schrijft persoonlijke opener ({{vibe_opener}})
+                       + door een mens goedgekeurde hook ({{vibe_hook}}; Claude mag concepten schrijven binnen de 5 regels)
                                                     │
                                    Apollo sequence (verzending + tracking)
                                                     │
@@ -18,7 +18,10 @@ Apollo (zoeken + verrijken) ──► Doelgroep ──► Campagne ──► Var
      Cal.com booking webhook ───────────────────────────────────► Slack #vibe-check
 ```
 
-- **Verzending gebeurt in Apollo** (één sequence per variant, zelfde stappen, andere copy). Het CRM bepaalt *wie* *welke* variant krijgt en vult de AI-opener in een custom field.
+- **Verzending gebeurt in Apollo** (één sequence per variant). Het CRM bepaalt *wie* *welke* variant krijgt en zet de goedgekeurde hook in een custom field.
+- **Methodiek**: zie `/playbook` in de app (5 regels, 4 formats, varianten testen). Claude doet research, schrijft concepten binnen de regels en checkt; een mens keurt elke hook goed.
+- **Login**: eigen loginpagina met ondertekende sessie-cookie. Gebruikers via `CRM_USER`/`CRM_PASSWORD` of `CRM_USERS="naam:ww,naam2:ww2"`.
+- **Lokaal ontwikkelen**: een `DATABASE_URL` naar localhost gebruikt automatisch de `pg`-driver.
 - **Tracking**: `/api/cron/sync` haalt per sequence de verstuurde mails + opens/clicks/replies/bounces op en maakt er events van (gededupliceerd).
 - **Replies**: Apollo levert via de API geen reply-tekst. Zet een forward/automation op die replies naar `/api/webhooks/reply` stuurt, of plak een reply op de contactpagina. Claude labelt: positive / interested_later / not_interested / ooo / unsubscribe / wrong_person.
 - **Suppressie**: afmeldingen, klachten en bounces komen automatisch op de suppressielijst; bestaande klanten/partners voeg je handmatig toe (e-mail of heel domein).
@@ -30,8 +33,8 @@ Apollo (zoeken + verrijken) ──► Doelgroep ──► Campagne ──► Var
 2. Neon Postgres koppelen (Vercel → Storage → Neon) → `DATABASE_URL`
 3. Migraties draaien automatisch bij elke Vercel-build (`vercel-build`); lokaal: `npm run db:migrate`
 4. In Apollo:
-   - Custom contact field **vibe_opener** aanmaken (tekst).
-   - Per variant een sequence aanmaken; gebruik `{{vibe_opener}}` in stap 1 met een fallback-zin.
+   - Custom contact field **vibe_hook** aanmaken (tekst).
+   - Per variant een sequence aanmaken; gebruik `{{first_name}}` en `{{vibe_hook}}` in stap 1.
    - Mailbox(en) koppelen.
 5. Env vars invullen (zie `.env.example`), deploy, open `/settings` voor de sequence-, mailbox- en custom-field-ID's.
 6. Slack: maak een Slack-app met *Incoming Webhooks*, één webhook voor het acquisitiekanaal en één voor het vibe-check kanaal.

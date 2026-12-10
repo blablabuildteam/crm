@@ -1,0 +1,95 @@
+import { eq } from "drizzle-orm";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { db, schema } from "@/db";
+import { Card, Button, StageBadge, PageHeader, KV, Pill, Avatar, Field } from "@/components/ui";
+import { FORMATS } from "@/lib/playbook";
+import type { Research } from "@/lib/ai";
+import { saveCompanyFields, researchCompanyAction } from "../../actions";
+
+export const dynamic = "force-dynamic";
+
+type Enrichment = { description?: string; keywords?: string[]; tech?: string[]; founded?: number; revenue?: string; funding?: string; fundingStage?: string; lastFundingDate?: string; website?: string };
+
+export default async function Company({ params }: PageProps<"/companies/[id]">) {
+  const { id } = await params;
+  const d = db();
+  const [co] = await d.select().from(schema.companies).where(eq(schema.companies.id, id));
+  if (!co) notFound();
+  const people = await d.select().from(schema.contacts).where(eq(schema.contacts.companyId, id));
+  const groups = await d.select({ g: schema.targetGroups }).from(schema.targetGroupMembers)
+    .innerJoin(schema.targetGroups, eq(schema.targetGroups.id, schema.targetGroupMembers.targetGroupId)).where(eq(schema.targetGroupMembers.companyId, id));
+  const e = (co.enrichment ?? {}) as Enrichment;
+  const r = co.aiResearch as (Research & { at?: string }) | null;
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-5">
+        <div className="vibe-ring grid h-16 w-16 place-items-center rounded-2xl bg-panel2 text-xl font-semibold">{co.name.slice(0, 2).toUpperCase()}</div>
+        <div className="flex-1">
+          <PageHeader eyebrow="Company" title={<span className="flex items-center gap-3">{co.name} <StageBadge stage={co.stage} /></span>}
+            sub={<>{co.industry}{co.city && ` · ${co.city}`}{co.employeeCount && ` · ${co.employeeCount} fte`}{co.domain && <> · <a href={`https://${co.domain}`} target="_blank" className="text-ink hover:underline">{co.domain} ↗</a></>}</>} />
+        </div>
+        <div className="flex gap-1.5">{groups.map(({ g }) => <Link key={g.id} href={`/target-groups/${g.id}`}><Pill tone="accent">{g.name}</Pill></Link>)}</div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[1.35fr_1fr]">
+        <div className="space-y-6">
+          <Card title="Waarom nu? (door een mens gecheckt)" right={<span className="text-xs text-faint">voedt hook + AI-concepten</span>}>
+            <form action={saveCompanyFields} className="grid gap-3 md:grid-cols-2">
+              <input type="hidden" name="companyId" value={id} />
+              <div className="md:col-span-2"><Field label="Trigger: wat zie je, concreet?" name="trigger" textarea rows={2} defaultValue={co.trigger} placeholder="Zoekt een operations assistant (vacature 3 dec), nieuwe vestiging in Utrecht…" /></div>
+              <label className="block text-sm"><span className="mb-1.5 block text-xs font-medium text-muted">Type</span>
+                <select name="triggerType" defaultValue={co.triggerType ?? ""} className="w-full rounded-lg px-3 py-2">
+                  <option value="">–</option>{["hiring", "review", "launch", "funding", "growth", "website", "other"].map((t) => <option key={t}>{t}</option>)}
+                </select></label>
+              <Field label="Bron (link)" name="triggerUrl" defaultValue={co.triggerUrl} placeholder="https://…" />
+              <div className="md:col-span-2"><Field label="Ze hebben opties: wat gebruiken/doen ze nu?" name="currentSolution" defaultValue={co.currentSolution} placeholder="Zapier + Google Sheets, eigen dev-team, bureau X…" /></div>
+              <div className="md:col-span-2"><Field label="Notities" name="notes" textarea rows={3} defaultValue={co.notes} /></div>
+              <div><Button>Opslaan</Button></div>
+            </form>
+          </Card>
+
+          <Card title="✨ AI-research" right={<form action={researchCompanyAction}><input type="hidden" name="companyId" value={id} /><Button variant="ghost">{r ? "Opnieuw" : "Research met Claude"}</Button></form>}>
+            {!r ? <p className="text-sm text-muted">Claude zet de Apollo-data om in feiten, mogelijke triggers, het beste format en redenen om dit bedrijf níet te mailen. Het verzint niets: wat niet in de data staat, is gemarkeerd als gok.</p> : (
+              <div className="space-y-4 text-sm">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="text-3xl font-semibold tabular-nums">{r.fit_score}<span className="text-base text-faint">/10</span></div>
+                  <div className="flex-1 text-muted">{r.fit_reason}</div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-faint">Beste format:</span><Pill tone="accent">{FORMATS[r.best_format]?.name}</Pill><span className="text-xs text-muted">{r.why_format}</span></div>
+                <div><div className="mb-1 text-xs text-faint">Feiten</div><ul className="space-y-1">{r.facts.map((f, i) => <li key={i}>· {f}</li>)}</ul></div>
+                <div><div className="mb-1 text-xs text-faint">Gebruikt nu (waarschijnlijk)</div><p>{r.likely_current_solution}</p></div>
+                {r.trigger_candidates.length > 0 && <div><div className="mb-1 text-xs text-faint">Mogelijke triggers – eerst checken</div>
+                  <ul className="space-y-2">{r.trigger_candidates.map((t, i) => <li key={i} className="rounded-lg bg-white/[0.03] p-2"><Pill tone="accent">{t.type}</Pill> {t.observation}<div className="mt-1 text-xs text-faint">Check: {t.how_to_verify}</div></li>)}</ul></div>}
+                {r.disqualifiers.length > 0 && <div><div className="mb-1 text-xs text-bad">Redenen om niet te mailen</div><ul className="space-y-1 text-muted">{r.disqualifiers.map((x, i) => <li key={i}>· {x}</li>)}</ul></div>}
+              </div>)}
+          </Card>
+        </div>
+
+        <div className="space-y-6">
+          <Card title={`People (${people.length})`}>
+            {people.length === 0 ? <p className="text-sm text-faint">Nog geen personen.</p> : (
+              <ul className="space-y-2">{people.map((p) => (
+                <li key={p.id}><Link href={`/people/${p.id}`} className="flex items-center gap-3 rounded-xl p-1.5 hover:bg-white/[0.03]">
+                  <Avatar name={`${p.firstName ?? ""} ${p.lastName ?? ""}`} src={(p.apolloData as { photo?: string } | null)?.photo} size={8} />
+                  <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{p.firstName} {p.lastName}</div><div className="truncate text-xs text-muted">{p.title}</div></div>
+                  {p.hook ? <Pill tone="good">hook</Pill> : p.hookDraft ? <Pill tone="accent">concept</Pill> : null}
+                  <StageBadge stage={p.stage} />
+                </Link></li>))}</ul>)}
+          </Card>
+          <Card title="Apollo">
+            <KV items={[
+              ["Omschrijving", e.description && <span className="text-muted">{e.description}</span>],
+              ["Opgericht", e.founded], ["Omzet", e.revenue], ["Funding", [e.funding, e.fundingStage].filter(Boolean).join(" · ")], ["Laatste ronde", e.lastFundingDate],
+              ["LinkedIn", co.linkedinUrl && <a href={co.linkedinUrl} target="_blank" className="text-violet-300 hover:underline">pagina ↗</a>],
+              ["Land", co.country],
+            ]} />
+            {e.tech && e.tech.length > 0 && <div className="mt-4"><div className="mb-1.5 text-xs text-faint">Tech stack</div><div className="flex flex-wrap gap-1.5">{e.tech.map((t) => <Pill key={t}>{t}</Pill>)}</div></div>}
+            {e.keywords && e.keywords.length > 0 && <div className="mt-3"><div className="mb-1.5 text-xs text-faint">Keywords</div><div className="flex flex-wrap gap-1.5">{e.keywords.map((t) => <Pill key={t}>{t}</Pill>)}</div></div>}
+          </Card>
+        </div>
+      </div>
+    </>
+  );
+}

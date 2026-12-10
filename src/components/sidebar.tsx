@@ -1,0 +1,51 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+const NAV: { href: string; label: string; icon: string; group?: string }[] = [
+  { href: "/", label: "Overzicht", icon: "M3 12l9-8 9 8M5 10v10h14V10" },
+  { href: "/people", label: "People", icon: "M16 19v-1a4 4 0 00-8 0v1M12 11a3 3 0 100-6 3 3 0 000 6z" },
+  { href: "/companies", label: "Companies", icon: "M4 20V6l8-3 8 3v14M9 20v-4h6v4M8 9h.01M12 9h.01M16 9h.01M8 13h.01M12 13h.01M16 13h.01" },
+  { href: "/research", label: "Research", icon: "M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-4.3-4.3" },
+  { href: "/target-groups", label: "Doelgroepen", icon: "M12 21a9 9 0 100-18 9 9 0 000 18zM12 16a4 4 0 100-8 4 4 0 000 8z", group: "Outreach" },
+  { href: "/campaigns", label: "Campagnes", icon: "M4 6h16M4 12h10M4 18h6", group: "Outreach" },
+  { href: "/playbook", label: "Playbook", icon: "M5 4h10a4 4 0 014 4v12H9a4 4 0 01-4-4V4zM9 8h6M9 12h6" , group: "Outreach" },
+  { href: "/settings", label: "Instellingen", icon: "M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-2.9 1.2V21a2 2 0 11-4 0v-.1A1.7 1.7 0 006 19.7l-.1.1a2 2 0 11-2.8-2.8l.1-.1A1.7 1.7 0 003 14H3a2 2 0 110-4h.1A1.7 1.7 0 004.3 6.1l-.1-.1a2 2 0 112.8-2.8l.1.1A1.7 1.7 0 0010 3.1V3a2 2 0 114 0v.1a1.7 1.7 0 002.9 1.2l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 001.2 2.9H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z", group: "Systeem" },
+];
+
+export function Sidebar({ user, logout }: { user: string; logout: () => Promise<void> }) {
+  const path = usePathname();
+  const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
+  return (
+    <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-panel/60 px-3 py-5 backdrop-blur md:flex">
+      <Link href="/" className="mb-8 flex items-center gap-2.5 px-2">
+        <div className="vibe-bg grid h-8 w-8 place-items-center rounded-lg text-sm font-bold text-white shadow-[0_6px_24px_-6px_rgba(192,38,211,.7)]">V</div>
+        <div className="leading-tight">
+          <div className="text-sm font-semibold">Vibe Check</div>
+          <div className="text-[11px] text-faint">acquisitie-CRM</div>
+        </div>
+      </Link>
+      <nav className="flex-1 space-y-0.5">
+        {NAV.map((n, i) => {
+          const header = n.group && n.group !== NAV[i - 1]?.group ? n.group : null;
+          return (
+            <div key={n.href}>
+              {header && <div className="mb-1 mt-5 px-3 text-[10px] font-medium uppercase tracking-[0.18em] text-faint">{header}</div>}
+              <Link href={n.href} className={`group flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${active(n.href) ? "bg-white/[0.06] text-ink" : "text-muted hover:bg-white/[0.03] hover:text-ink"}`}>
+                <svg viewBox="0 0 24 24" className={`h-4 w-4 ${active(n.href) ? "text-accent" : "text-faint group-hover:text-muted"}`} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d={n.icon} /></svg>
+                {n.label}
+                {active(n.href) && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent" />}
+              </Link>
+            </div>
+          );
+        })}
+      </nav>
+      <div className="flex items-center gap-2 rounded-xl border border-line bg-panel2/60 p-2.5">
+        <div className="grid h-8 w-8 place-items-center rounded-full bg-white/10 text-xs font-semibold uppercase">{user.slice(0, 2)}</div>
+        <div className="min-w-0 flex-1 truncate text-xs text-muted">{user}</div>
+        <form action={logout}><button className="rounded-md px-2 py-1 text-xs text-faint hover:bg-white/5 hover:text-ink" title="Uitloggen">Uit</button></form>
+      </div>
+    </aside>
+  );
+}

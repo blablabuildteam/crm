@@ -8,6 +8,15 @@ import { sourceTargetGroup } from "@/lib/services/sourcing";
 import { enrollNextBatch } from "@/lib/services/enroll";
 import { handleReply, recordEvent, advanceStage, findEnrollment } from "@/lib/services/events";
 import { syncApollo } from "@/lib/services/sync";
+import { runCompanyResearch, draftHook, approveHook } from "@/lib/services/research";
+import { checkDraft, type DraftCheck } from "@/lib/ai";
+import { lintDraft, type FormatKey, type LintResult } from "@/lib/playbook";
+import { cookies } from "next/headers";
+import { readSession, SESSION_COOKIE } from "@/lib/session";
+
+async function currentUser() {
+  return (await readSession((await cookies()).get(SESSION_COOKIE)?.value))?.u ?? "onbekend";
+}
 
 const str = (f: FormData, k: string) => { const v = f.get(k); return typeof v === "string" && v.trim() ? v.trim() : null; };
 
@@ -46,7 +55,8 @@ export async function upsertVariant(f: FormData) {
   const values = {
     campaignId, key: str(f, "key") ?? "A", name: str(f, "name") ?? "Variant",
     hypothesis: str(f, "hypothesis"), subject: str(f, "subject"), body: str(f, "body"),
-    personalizationPrompt: str(f, "personalizationPrompt"), apolloSequenceId: str(f, "apolloSequenceId"),
+    format: str(f, "format") ?? "custom", requiresHook: f.get("requiresHook") === "on",
+    testedVariable: str(f, "testedVariable"), apolloSequenceId: str(f, "apolloSequenceId"),
   };
   await db().insert(schema.variants).values(values).onConflictDoUpdate({ target: [schema.variants.campaignId, schema.variants.key], set: values });
   revalidatePath(`/campaigns/${campaignId}`);
@@ -80,14 +90,14 @@ export async function classifyPastedReply(f: FormData) {
   const contactId = str(f, "contactId")!;
   const text = str(f, "text");
   if (text) await handleReply({ contactId, text, source: "manual", externalId: `manual:${Date.now()}`, enrollmentId: await findEnrollment(contactId) });
-  revalidatePath(`/contacts/${contactId}`);
+  revalidatePath(`/people/${contactId}`);
 }
 
 export async function addNote(f: FormData) {
   const contactId = str(f, "contactId")!;
   const text = str(f, "text");
   if (text) await recordEvent({ contactId, type: "note", source: "manual", payload: { text } });
-  revalidatePath(`/contacts/${contactId}`);
+  revalidatePath(`/people/${contactId}`);
 }
 
 export async function setStage(f: FormData) {
@@ -96,7 +106,7 @@ export async function setStage(f: FormData) {
   await db().update(schema.contacts).set({ stage, updatedAt: sql`now()` }).where(eq(schema.contacts.id, contactId));
   await recordEvent({ contactId, type: "stage_change", source: "manual", payload: { stage } });
   if (stage === "vibe_check") await advanceStage(contactId, "vibe_check");
-  revalidatePath(`/contacts/${contactId}`);
+  revalidatePath(`/people/${contactId}`);
 }
 
 export async function addSuppression(f: FormData) {
@@ -104,4 +114,54 @@ export async function addSuppression(f: FormData) {
   if (!v) return;
   await db().insert(schema.suppressions).values(v.includes("@") ? { email: v.toLowerCase(), reason: "manual" } : { domain: v.toLowerCase(), reason: "manual" });
   revalidatePath("/settings");
+}
+
+export async function saveCompanyFields(f: FormData) {
+  const id = str(f, "companyId")!;
+  await db().update(schema.companies).set({
+    trigger: str(f, "trigger"), triggerType: str(f, "triggerType"), triggerUrl: str(f, "triggerUrl"),
+    currentSolution: str(f, "currentSolution"), notes: str(f, "notes"), updatedAt: sql`now()`,
+  }).where(eq(schema.companies.id, id));
+  revalidatePath(`/companies/${id}`);
+  revalidatePath("/research");
+}
+
+export async function researchCompanyAction(f: FormData) {
+  const id = str(f, "companyId")!;
+  await runCompanyResearch(id);
+  revalidatePath(`/companies/${id}`);
+  revalidatePath("/research");
+}
+
+export async function draftHookAction(f: FormData) {
+  const id = str(f, "contactId")!;
+  await draftHook(id, (str(f, "format") as FormatKey) ?? undefined);
+  revalidatePath(`/people/${id}`);
+  revalidatePath("/research");
+}
+
+export async function approveHookAction(f: FormData) {
+  const id = str(f, "contactId")!;
+  const hook = str(f, "hook");
+  if (hook) await approveHook(id, hook, await currentUser());
+  revalidatePath(`/people/${id}`);
+  revalidatePath("/research");
+}
+
+export async function savePersonNotes(f: FormData) {
+  const id = str(f, "contactId")!;
+  await db().update(schema.contacts).set({ notes: str(f, "notes"), updatedAt: sql`now()` }).where(eq(schema.contacts.id, id));
+  revalidatePath(`/people/${id}`);
+}
+
+export type CheckState = { lint?: LintResult; ai?: DraftCheck; error?: string; text?: string };
+export async function checkDraftAction(_prev: CheckState, f: FormData): Promise<CheckState> {
+  const text = str(f, "text") ?? "";
+  const lint = lintDraft(text, { template: f.get("template") === "1" });
+  if (f.get("deep") !== "1") return { lint, text };
+  try {
+    return { lint, ai: await checkDraft(text, { format: str(f, "format") ?? undefined }), text };
+  } catch (e) {
+    return { lint, text, error: e instanceof Error ? e.message : String(e) };
+  }
 }

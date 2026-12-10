@@ -43,11 +43,18 @@ export type ApolloOrg = {
   id: string; name: string; primary_domain?: string; website_url?: string; industry?: string;
   estimated_num_employees?: number; country?: string; city?: string; linkedin_url?: string;
   short_description?: string; keywords?: string[]; technology_names?: string[];
+  founded_year?: number; annual_revenue_printed?: string; total_funding_printed?: string;
+  latest_funding_stage?: string; latest_funding_round_date?: string; publicly_traded_symbol?: string;
+  current_technologies?: { name: string; category?: string }[];
 };
 export type ApolloPerson = {
   id: string; first_name?: string; last_name?: string; name?: string; title?: string; seniority?: string;
   email?: string | null; email_status?: string | null; linkedin_url?: string;
   organization_id?: string; organization?: ApolloOrg;
+  city?: string; state?: string; country?: string; headline?: string; departments?: string[];
+  subdepartments?: string[]; twitter_url?: string; photo_url?: string;
+  employment_history?: { organization_name?: string; title?: string; start_date?: string; end_date?: string | null; current?: boolean }[];
+  phone_numbers?: { sanitized_number?: string }[];
 };
 
 /** Filters zoals Apollo ze accepteert, bv. { organization_locations: ["Netherlands"], organization_num_employees_ranges: ["11,50"] } */

@@ -19,8 +19,8 @@ export default async function TargetGroup({ params }: PageProps<"/target-groups/
     .where(eq(schema.targetGroupMembers.targetGroupId, id)).limit(500);
   return (
     <>
-      <h1 className="text-2xl font-semibold">{g.name}</h1>
-      {g.angle && <p className="text-sm text-zinc-600">{g.angle}</p>}
+      <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{g.name}</h1>
+      {g.angle && <p className="text-sm text-muted">{g.angle}</p>}
       <div className="grid gap-6 md:grid-cols-2">
         <Card title="Sourcen uit Apollo">
           <form action={runSourcing} className="space-y-3">
@@ -41,7 +41,7 @@ export default async function TargetGroup({ params }: PageProps<"/target-groups/
       </div>
       <Card title={`Bedrijven (${rows.length})`}>
         <Table head={["Bedrijf", "Branche", "FTE", "Plaats", "Contacten", "Geverifieerd", "Fase"]}
-          rows={rows.map(({ co, contacts, verified }) => [<A key="a" href={`/companies?q=${encodeURIComponent(co.name)}`}>{co.name}</A>, co.industry ?? "–", co.employeeCount ?? "–", co.city ?? "–", contacts, verified, <StageBadge key="s" stage={co.stage} />])} />
+          rows={rows.map(({ co, contacts, verified }) => [<A key="a" href={`/companies/${co.id}`}>{co.name}</A>, co.industry ?? "–", co.employeeCount ?? "–", co.city ?? "–", contacts, verified, <StageBadge key="s" stage={co.stage} />])} />
       </Card>
     </>
   );
