@@ -6,6 +6,8 @@ import { CopyButton } from "@/components/copy-button";
 import { CHANNELS } from "@/lib/services/tasks";
 import { ROLE_LABEL } from "@/lib/roles";
 import { completeTaskAction } from "../actions";
+import { cookies } from "next/headers";
+import { readSession, SESSION_COOKIE } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -17,13 +19,23 @@ const GROUPS: { kind: string; title: string; tip: string; outcomes: [string, str
   { kind: "call", title: "Bellen", tip: "", outcomes: [["done", "✓ Gebeld"], ["replied", "💬 Gesprek"], ["skipped", "Overslaan"]] },
 ];
 
-export default async function Today() {
+export default async function Today({ searchParams }: PageProps<"/today">) {
   const d = db();
+  const [sp, session] = await Promise.all([searchParams, cookies().then((j) => readSession(j.get(SESSION_COOKIE)?.value))]);
+  const me = session?.u?.toLowerCase() ?? "";
+  const all = sp.wie === "iedereen";
   const endOfDay = new Date(); endOfDay.setHours(23, 59, 59, 999);
-  const rows = await d.select({ t: schema.tasks, c: schema.contacts, co: schema.companies }).from(schema.tasks)
+  // Eigenaar van een taak = eigenaar van de mailbox waaruit die persoon gemaild wordt (taken zonder mailbox: voor iedereen)
+  const owners = await d.select({ owner: schema.mailboxes.owner }).from(schema.mailboxes).where(eq(schema.mailboxes.active, true));
+  const knownOwner = owners.some((o) => o.owner?.toLowerCase() === me);
+  const allRows = await d.select({ t: schema.tasks, c: schema.contacts, co: schema.companies, owner: schema.mailboxes.owner }).from(schema.tasks)
+    .leftJoin(schema.enrollments, eq(schema.enrollments.id, schema.tasks.enrollmentId))
+    .leftJoin(schema.mailboxes, eq(schema.mailboxes.id, schema.enrollments.mailboxId))
     .leftJoin(schema.contacts, eq(schema.contacts.id, schema.tasks.contactId))
     .leftJoin(schema.companies, eq(schema.companies.id, sql`coalesce(${schema.tasks.companyId}, ${schema.contacts.companyId})`))
     .where(and(eq(schema.tasks.status, "open"), lte(schema.tasks.dueAt, endOfDay))).orderBy(asc(schema.tasks.dueAt));
+  const filtered = !all && knownOwner;
+  const rows = filtered ? allRows.filter((r) => !r.owner || r.owner.toLowerCase() === me) : allRows;
   const [{ doneToday, connectsToday, later }] = await d.select({
     doneToday: sql<number>`count(*) filter (where status = 'done' and done_at::date = current_date)::int`,
     connectsToday: sql<number>`count(*) filter (where status = 'done' and kind = 'linkedin_connect' and done_at::date = current_date)::int`,
@@ -32,7 +44,12 @@ export default async function Today() {
 
   return (
     <>
-      <PageHeader eyebrow="Outreach" title="Vandaag" sub="Handmatige stappen uit de reeksen: LinkedIn, bellen en warme opvolging. Afronden = de reeks gaat verder." />
+      <PageHeader eyebrow="Outreach" title="Vandaag" sub="Handmatige stappen uit de reeksen: LinkedIn, bellen en warme opvolging. Afronden = de reeks gaat verder."
+        right={owners.length > 1 ? <div className="flex gap-1 text-xs">
+          <Link href="/today" className={`rounded-lg px-3 py-1.5 ${!all ? "bg-white/[0.08] text-ink" : "text-muted"}`}>Mijn taken</Link>
+          <Link href="/today?wie=iedereen" className={`rounded-lg px-3 py-1.5 ${all ? "bg-white/[0.08] text-ink" : "text-muted"}`}>Iedereen ({allRows.length})</Link>
+        </div> : null} />
+      {!all && owners.length > 1 && !knownOwner && <p className="text-xs text-faint">Je loginnaam ({me || "onbekend"}) is van geen enkele mailbox de eigenaar, dus je ziet alle taken. Stel de eigenaar in bij Instellingen → Gmail.</p>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat hero label="Te doen" value={rows.length} />
         <Stat label="Vandaag gedaan" value={doneToday} />
@@ -45,7 +62,7 @@ export default async function Today() {
         if (!items.length) return null;
         return (
           <Card key={g.kind} title={<span className="flex items-center gap-2">{g.title} <Pill tone="accent">{items.length}</Pill></span>} right={<span className="hidden text-xs text-faint md:block">{g.tip}</span>}>
-            <ul className="divide-y divide-line">{items.map(({ t, c, co }) => {
+            <ul className="divide-y divide-line">{items.map(({ t, c, co, owner }) => {
               const name = c ? [c.firstName, c.lastName].filter(Boolean).join(" ") || c.email : co?.name;
               const li = c?.linkedinUrl ?? (name ? `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${name} ${co?.name ?? ""}`)}` : null);
               return (
@@ -55,7 +72,7 @@ export default async function Today() {
                     <div className="min-w-0">
                       {c ? <Link href={`/people/${c.id}`} className="font-medium hover:underline">{name}</Link> : <span className="font-medium">{name}</span>}
                       <div className="truncate text-xs text-muted">{c?.title}{co && <> · <Link href={`/companies/${co.id}`} className="hover:underline">{co.name}</Link></>}</div>
-                      <div className="mt-1 flex flex-wrap gap-1">{co?.tier && <Pill tone={co.tier === "A" ? "good" : "neutral"}>tier {co.tier}</Pill>}{c?.role && c.role !== "other" && <Pill tone="accent">{ROLE_LABEL[c.role]}</Pill>}{c?.linkedinStatus && <Pill>{c.linkedinStatus}</Pill>}{t.stepNo && <Pill>stap {t.stepNo}</Pill>}</div>
+                      <div className="mt-1 flex flex-wrap gap-1">{co?.tier && <Pill tone={co.tier === "A" ? "good" : "neutral"}>tier {co.tier}</Pill>}{c?.role && c.role !== "other" && <Pill tone="accent">{ROLE_LABEL[c.role]}</Pill>}{c?.linkedinStatus && <Pill>{c.linkedinStatus}</Pill>}{t.stepNo && <Pill>stap {t.stepNo}</Pill>}{all && owner && <Pill tone="accent">voor {owner}</Pill>}</div>
                     </div>
                   </div>
                   <div className="min-w-0">

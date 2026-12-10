@@ -54,6 +54,7 @@ export async function createCampaign(f: FormData) {
     name: str(f, "name") ?? "Nieuwe campagne",
     targetGroupId: str(f, "targetGroupId"),
     dailyNewContactLimit: Number(str(f, "dailyNewContactLimit") ?? 15),
+    mailboxId: str(f, "mailboxId") || null,
   }).returning();
   if (f.get("starter") === "on") await addStarterVariants(c.id);
   redirect(`/campaigns/${c.id}`);
@@ -110,6 +111,12 @@ export async function toggleVariant(f: FormData) {
   const id = str(f, "variantId")!;
   await db().update(schema.variants).set({ active: sql`not ${schema.variants.active}` }).where(eq(schema.variants.id, id));
   revalidatePath(`/campaigns/${str(f, "campaignId")}`);
+}
+
+export async function setCampaignMailbox(f: FormData) {
+  const id = str(f, "campaignId")!;
+  await db().update(schema.campaigns).set({ mailboxId: str(f, "mailboxId") || null }).where(eq(schema.campaigns.id, id));
+  revalidatePath(`/campaigns/${id}`);
 }
 
 export async function setCampaignStatus(f: FormData) {
@@ -213,7 +220,7 @@ export async function checkDraftAction(_prev: CheckState, f: FormData): Promise<
 export async function updateMailbox(f: FormData) {
   const id = str(f, "mailboxId")!;
   await db().update(schema.mailboxes).set({
-    fromName: str(f, "fromName"), signature: str(f, "signature"),
+    fromName: str(f, "fromName"), signature: str(f, "signature"), owner: str(f, "owner")?.toLowerCase() ?? null,
     dailyLimit: Math.max(1, Math.min(200, Number(str(f, "dailyLimit") ?? 30))), active: f.get("active") === "on",
   }).where(eq(schema.mailboxes.id, id));
   revalidatePath("/settings");

@@ -33,8 +33,13 @@ export async function enrollNextBatch(campaignId: string) {
   const needs = new Map(candidatesV.map((v) => [v.id, usedVars(v.subject, ...allSteps.filter((s) => s.variantId === v.id).flatMap((s) => [s.subject, s.body]))]));
   const activeVariants = candidatesV.filter((v) => (v.sendVia === "apollo" ? !!v.apolloSequenceId && !!emailAccountId : withStep1.has(v.id)));
   if (!activeVariants.length) throw new Error("Geen verzendklare varianten (Gmail: stap 1 ontbreekt; Apollo: sequence-ID of APOLLO_EMAIL_ACCOUNT_ID ontbreekt)");
-  const [mailbox] = await d.select().from(mailboxes).where(eq(mailboxes.active, true)).limit(1);
-  if (activeVariants.some((v) => v.sendVia !== "apollo") && !mailbox) throw new Error("Koppel eerst een Gmail-adres (Instellingen)");
+  // Mailboxen: de campagne kiest er één, of het CRM verdeelt over alle actieve (minst belaste eerst).
+  const activeBoxes = await d.select().from(mailboxes).where(eq(mailboxes.active, true));
+  const boxes = campaign.mailboxId ? activeBoxes.filter((m) => m.id === campaign.mailboxId) : activeBoxes;
+  if (activeVariants.some((v) => v.sendVia !== "apollo") && !boxes.length) throw new Error(campaign.mailboxId ? "De gekozen mailbox van deze campagne staat niet (meer) aan (Instellingen)" : "Koppel eerst een Gmail-adres (Instellingen)");
+  const load = new Map(boxes.map((m) => [m.id, 0]));
+  if (boxes.length > 1) for (const r of await d.select({ id: enrollments.mailboxId, n: sql<number>`count(*)::int` }).from(enrollments)
+    .where(and(eq(enrollments.status, "active"), inArray(enrollments.mailboxId, boxes.map((m) => m.id)))).groupBy(enrollments.mailboxId)) load.set(r.id!, r.n);
   const allRequireHook = activeVariants.every((v) => v.requiresHook);
 
   // Kandidaten: in doelgroep, e-mail geverifieerd, niet al ingeschreven, niet gesuppressed,
@@ -72,8 +77,18 @@ export async function enrollNextBatch(campaignId: string) {
     return true;
   }).slice(0, budget);
   // Bedrijven waar al iemand loopt: de tweede persoon start later (gespreid, niet op dezelfde ochtend)
-  const companiesWithEnrollment = new Set((await d.select({ id: contacts.companyId }).from(enrollments).innerJoin(contacts, eq(contacts.id, enrollments.contactId))
-    .where(inArray(contacts.companyId, batch.map((b) => b.company.id).concat(["00000000-0000-0000-0000-000000000000"])))).map((r) => r.id));
+  const companyRows = await d.select({ id: contacts.companyId, mb: enrollments.mailboxId }).from(enrollments).innerJoin(contacts, eq(contacts.id, enrollments.contactId))
+    .where(inArray(contacts.companyId, batch.map((b) => b.company.id).concat(["00000000-0000-0000-0000-000000000000"])));
+  const companiesWithEnrollment = new Set(companyRows.map((r) => r.id));
+  // Collega's bij hetzelfde bedrijf krijgen mail van dezelfde afzender ("ik mailde je collega")
+  const mailboxOfCompany = new Map(companyRows.filter((r) => r.mb).map((r) => [r.id!, r.mb!]));
+  const pickMailbox = (companyId: string) => {
+    const prev = mailboxOfCompany.get(companyId);
+    const id = prev && activeBoxes.some((m) => m.id === prev) ? prev : [...load.entries()].sort((a, b) => a[1] - b[1])[0][0];
+    load.set(id, (load.get(id) ?? 0) + 1); // telt per persoon, net als de bestaande inschrijvingen
+    mailboxOfCompany.set(companyId, id);
+    return id;
+  };
 
   // Huidige stats per variant voor de allocatie
   const stats = await Promise.all(activeVariants.map(async (v) => {
@@ -111,7 +126,7 @@ export async function enrollNextBatch(campaignId: string) {
       const second = companiesWithEnrollment.has(company.id);
       companiesWithEnrollment.add(company.id);
       await d.insert(enrollments).values({
-        contactId: contact.id, campaignId, variantId, hookSnapshot: contact.hook, status: "active", mailboxId: mailbox!.id,
+        contactId: contact.id, campaignId, variantId, hookSnapshot: contact.hook, status: "active", mailboxId: pickMailbox(company.id),
         nextStepNo: 1, nextSendAt: second ? addBusinessDays(new Date(), 2) : new Date(Date.now() + Math.floor(Math.random() * 90) * 60 * 1000),
       });
       stats.find((st) => st.id === variantId)!.sent++;

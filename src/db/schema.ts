@@ -166,6 +166,8 @@ export const campaigns = pgTable("campaigns", {
   status: text("status").notNull().default("draft"), // draft | active | paused | done
   /** Max. nieuwe contacten per dag (bescherming van de afzenderreputatie). */
   dailyNewContactLimit: integer("daily_new_contact_limit").notNull().default(30),
+  /** Vanaf welke mailbox deze campagne mailt. Leeg = verdelen over alle actieve mailboxen. */
+  mailboxId: uuid("mailbox_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -262,6 +264,8 @@ export const mailboxes = pgTable("mailboxes", {
   id: uuid("id").primaryKey().defaultRandom(),
   email: text("email").notNull(),
   fromName: text("from_name"),
+  /** CRM-gebruiker van deze mailbox (loginnaam): krijgt de LinkedIn-taken van mensen die vanuit dit adres gemaild worden. */
+  owner: text("owner"),
   /** Versleuteld (AES-GCM) met AUTH_SECRET. */
   refreshTokenEnc: text("refresh_token_enc").notNull(),
   signature: text("signature"),

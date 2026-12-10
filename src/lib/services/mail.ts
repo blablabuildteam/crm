@@ -15,7 +15,8 @@ export async function connectMailbox(code: string, origin: string) {
   if (!tok.refresh_token) throw new Error("Google gaf geen refresh token terug. Verwijder de app-toegang in je Google-account en koppel opnieuw.");
   const profile = await new Gmail(tok.access_token!).profile();
   const email = profile.emailAddress.toLowerCase();
-  await db().insert(mailboxes).values({ email, refreshTokenEnc: encrypt(tok.refresh_token) })
+  // Eigenaar = het deel vóór de @ (kevin@… → kevin), gelijk aan de loginnaam in CRM_USERS. Aan te passen in Instellingen.
+  await db().insert(mailboxes).values({ email, owner: email.split("@")[0], fromName: email.split("@")[0].replace(/^./, (c) => c.toUpperCase()), refreshTokenEnc: encrypt(tok.refresh_token) })
     .onConflictDoUpdate({ target: mailboxes.email, set: { refreshTokenEnc: encrypt(tok.refresh_token), active: true } });
   return email;
 }

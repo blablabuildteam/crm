@@ -13,9 +13,10 @@ export const maxDuration = 300;
 export default async function TargetGroup({ params, searchParams }: PageProps<"/target-groups/[id]">) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const d = db();
-  const [[g], [{ month }], rows] = await Promise.all([
+  const [[g], [{ month }], boxes, rows] = await Promise.all([
     d.select().from(schema.targetGroups).where(eq(schema.targetGroups.id, id)),
     d.select({ month: sql<number>`count(*)::int` }).from(schema.contacts).where(sql`${schema.contacts.email} is not null and ${schema.contacts.createdAt} >= date_trunc('month', now())`),
+    d.select({ id: schema.mailboxes.id, email: schema.mailboxes.email }).from(schema.mailboxes).where(eq(schema.mailboxes.active, true)),
     d.select({
     co: schema.companies,
     contacts: sql<number>`(select count(*)::int from contacts c where c.company_id = ${schema.companies.id})`,
@@ -53,7 +54,12 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
           <form action={createCampaign} className="space-y-3">
             <input type="hidden" name="targetGroupId" value={id} />
             <Field label="Naam" name="name" defaultValue={g.name} />
-            <Field label="Max nieuwe contacten per dag" name="dailyNewContactLimit" type="number" defaultValue={15} />
+            <Field label="Max nieuwe contacten per dag" name="dailyNewContactLimit" type="number" defaultValue={10} />
+            <label className="block text-sm"><span className="mb-1.5 block text-xs font-medium text-muted">Verstuurt vanaf</span>
+              <select name="mailboxId" defaultValue="" className="w-full rounded-lg px-3 py-2">
+                <option value="">Verdelen over alle mailboxen ({boxes.length})</option>
+                {boxes.map((m) => <option key={m.id} value={m.id}>{m.email}</option>)}
+              </select></label>
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="starter" defaultChecked className="mt-1" />
               <span>Met startpakket: 3 kant-en-klare varianten (founder, CTO, mailcheck), elk met mail + LinkedIn in 6 stappen. Aan te passen in de campagne.</span></label>
             <Button>Campagne aanmaken</Button>

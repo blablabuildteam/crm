@@ -7,7 +7,7 @@ import { InlineBar } from "@/components/funnel";
 import { DraftChecker } from "@/components/draft-checker";
 import { variantFunnel, zScore } from "@/lib/stats";
 import { FORMATS } from "@/lib/playbook";
-import { upsertVariant, toggleVariant, setCampaignStatus, enrollNow } from "../../actions";
+import { upsertVariant, toggleVariant, setCampaignStatus, enrollNow, setCampaignMailbox } from "../../actions";
 import { ANGLES, OFFERS, MAX_STEPS } from "@/lib/angles";
 import { TIER_INFO } from "@/lib/signals";
 import { VARS } from "@/lib/vars";
@@ -29,10 +29,11 @@ export const dynamic = "force-dynamic";
 export default async function Campaign({ params }: PageProps<"/campaigns/[id]">) {
   const { id } = await params;
   const d = db();
-  const [[c], funnel, vs] = await Promise.all([
+  const [[c], funnel, vs, boxes] = await Promise.all([
     d.select().from(schema.campaigns).where(eq(schema.campaigns.id, id)),
     variantFunnel(id),
     d.select().from(schema.variants).where(eq(schema.variants.campaignId, id)).orderBy(schema.variants.key),
+    d.select({ id: schema.mailboxes.id, email: schema.mailboxes.email }).from(schema.mailboxes).where(eq(schema.mailboxes.active, true)),
   ]);
   if (!c) notFound();
   const [[tg], allSteps] = await Promise.all([
@@ -50,6 +51,10 @@ export default async function Campaign({ params }: PageProps<"/campaigns/[id]">)
       <PageHeader eyebrow="Campagne" title={c.name}
         sub={<>{tg && <Link href={`/target-groups/${tg.id}`} className="text-ink hover:underline">{tg.name}</Link>} · max {c.dailyNewContactLimit} nieuwe contacten/dag · <Pill tone={c.status === "active" ? "good" : "neutral"}>{c.status}</Pill></>}
         right={<>
+          <form action={setCampaignMailbox} className="flex items-center gap-2"><input type="hidden" name="campaignId" value={id} />
+            <select name="mailboxId" defaultValue={c.mailboxId ?? ""} className="rounded-lg px-2 py-1.5 text-xs" aria-label="Verstuurt vanaf">
+              <option value="">Vanaf: alle mailboxen</option>{boxes.map((m) => <option key={m.id} value={m.id}>Vanaf: {m.email}</option>)}
+            </select><Button variant="ghost">Opslaan</Button></form>
           <form action={setCampaignStatus}><input type="hidden" name="campaignId" value={id} /><input type="hidden" name="status" value={c.status === "active" ? "paused" : "active"} /><Button variant="ghost">{c.status === "active" ? "❚❚ Pauzeren" : "▶ Activeren"}</Button></form>
           <form action={enrollNow}><input type="hidden" name="campaignId" value={id} /><Button variant="vibe">Volgende batch inschrijven</Button></form>
         </>} />

@@ -100,15 +100,16 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
         : <span className="text-xs text-warn">Eerst GOOGLE_CLIENT_ID/SECRET instellen (zie hieronder)</span>}>
         {mbs.length === 0 ? <p className="text-sm text-muted">Nog geen adres gekoppeld. Het CRM verstuurt dan vanuit je eigen Gmail: mails staan gewoon in je Verzonden, replies komen in hetzelfde gesprek, en het CRM leest ze uit (Claude labelt, positief → Slack).</p> : (
           <div className="space-y-4">{mbs.map((m) => (
-            <form key={m.id} action={updateMailbox} className="grid gap-3 rounded-xl border border-line p-4 md:grid-cols-[1fr_1fr_120px]">
+            <form key={m.id} action={updateMailbox} className="grid gap-3 rounded-xl border border-line p-4 md:grid-cols-[1fr_1fr_1fr_110px]">
               <input type="hidden" name="mailboxId" value={m.id} />
-              <div className="md:col-span-3 flex flex-wrap items-center gap-3 text-sm"><b>{m.email}</b>
+              <div className="md:col-span-4 flex flex-wrap items-center gap-3 text-sm"><b>{m.email}</b>
                 <span className="text-xs text-muted">vandaag {sentToday[m.id] ?? 0}/{m.dailyLimit} verstuurd · inbox gelezen {m.lastSyncAt ? m.lastSyncAt.toLocaleString("nl-NL", { timeStyle: "short", dateStyle: "short" }) : "nog niet"}</span>
                 <label className="ml-auto flex items-center gap-2 text-xs text-muted"><input type="checkbox" name="active" defaultChecked={m.active} /> actief</label></div>
               <Field label="Afzendernaam" name="fromName" defaultValue={m.fromName} placeholder="Kevin" />
+              <Field label="Eigenaar (loginnaam, krijgt de LinkedIn-taken)" name="owner" defaultValue={m.owner} placeholder={m.email.split("@")[0]} />
               <Field label="Handtekening (platte tekst, kort)" name="signature" textarea rows={2} defaultValue={m.signature} placeholder={"Kevin\nblablabuild"} />
               <Field label="Max per dag" name="dailyLimit" type="number" defaultValue={m.dailyLimit} />
-              <div className="md:col-span-3"><Button variant="ghost">Opslaan</Button></div>
+              <div className="md:col-span-4"><Button variant="ghost">Opslaan</Button></div>
             </form>))}
             <p className="text-xs text-faint">Verzendritme: werkdagen 8:30–17:30 (NL), max 4 per kwartier per adres, opvolgingen als reply in hetzelfde gesprek. Hoofddomein? Houd de daglimiet op 20–30.</p>
           </div>)}
