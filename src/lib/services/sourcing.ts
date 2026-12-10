@@ -25,6 +25,7 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
     if (!organizations.length) break;
 
     const idByOrg = new Map<string, string>();
+    const idByName = new Map<string, string>();
     for (const o of organizations) {
       const [row] = await d.insert(companies).values({
         apolloOrgId: o.id, name: o.name, domain: o.primary_domain ?? null, industry: o.industry ?? null,
@@ -41,6 +42,7 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
         set: { name: o.name, employeeCount: o.estimated_num_employees ?? null, updatedAt: sql`now()` },
       }).returning({ id: companies.id });
       idByOrg.set(o.id, row.id);
+      idByName.set(o.name.trim().toLowerCase(), row.id);
       await d.insert(targetGroupMembers).values({ targetGroupId, companyId: row.id }).onConflictDoNothing();
       companyCount++;
     }
@@ -48,7 +50,10 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
     const people = await apollo.searchPeople([...idByOrg.keys()], peopleFilters, 1, 100);
     const enriched = opts.reveal === false ? people : await apollo.enrichPeople(people.map((p) => p.id));
     for (const p of enriched) {
-      const companyId = idByOrg.get(p.organization_id ?? p.organization?.id ?? "") ?? null;
+      // api_search geeft geen organization_id terug (alleen de naam); bulk_match wel.
+      const companyId = idByOrg.get(p.organization_id ?? p.organization?.id ?? "")
+        ?? idByName.get((p.organization?.name ?? "").trim().toLowerCase()) ?? null;
+      if (!companyId) continue;
       await d.insert(contacts).values({
         companyId, apolloPersonId: p.id, firstName: p.first_name ?? null, lastName: p.last_name ?? null,
         title: p.title ?? null, seniority: p.seniority ?? null, email: p.email ?? null,

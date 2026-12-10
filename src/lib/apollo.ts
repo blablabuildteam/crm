@@ -146,5 +146,7 @@ export type ApolloEmailerMessage = {
 export async function searchEmailerMessages(sequenceIds: string[], page = 1) {
   const r = await apollo<{ emailer_messages?: ApolloEmailerMessage[]; pagination?: { total_pages?: number } }>(
     "/emailer_messages/search", { method: "GET", query: { emailer_campaign_ids: sequenceIds, page, per_page: 100 } });
-  return { messages: r.emailer_messages ?? [], totalPages: r.pagination?.total_pages ?? 1 };
+  const messages = r.emailer_messages ?? [];
+  // Apollo laat pagination soms weg: zolang een volle pagina terugkomt, is er mogelijk meer.
+  return { messages, totalPages: r.pagination?.total_pages ?? (messages.length === 100 ? page + 1 : page) };
 }
