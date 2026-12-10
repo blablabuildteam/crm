@@ -5,6 +5,7 @@ import * as apollo from "@/lib/apollo";
 import { Card, Table, Button, Field } from "@/components/ui";
 import { addSuppression, updateMailbox } from "../actions";
 import { sentTodayByMailbox } from "@/lib/services/mail";
+import { crmUrl } from "@/lib/slack";
 
 export const dynamic = "force-dynamic";
 
@@ -30,12 +31,12 @@ const STEPS: [string, string[]][] = [
     "console.cloud.google.com → maak een project (bv. 'crm') in het Workspace-account van blablabuild.",
     "APIs & Services → Library → zet 'Gmail API' aan.",
     "APIs & Services → OAuth consent screen → User type: Internal (dan is geen Google-verificatie nodig) → app-naam 'Vibe Check CRM'.",
-    "APIs & Services → Credentials → Create credentials → OAuth client ID → Web application. Authorized redirect URI: https://crm-blablabuild.vercel.app/api/google/callback",
+    `APIs & Services → Credentials → Create credentials → OAuth client ID → Web application. Authorized redirect URI: ${crmUrl("/api/google/callback")} (zet ook het oude https://crm-blablabuild.vercel.app/api/google/callback erbij, dan werkt koppelen via beide adressen).`,
     "Client ID en Client secret in Vercel als GOOGLE_CLIENT_ID en GOOGLE_CLIENT_SECRET → Redeploy.",
     "Kom hier terug → 'Koppel Gmail' → log in met het adres waar je vanuit wilt mailen → vul afzendernaam en handtekening in.",
   ]],
   ["Zelfscan (MCP) koppelen", [
-    "Laat de zelfscan na afloop een POST doen naar https://crm-blablabuild.vercel.app/api/webhooks/scan met header x-webhook-secret: <WEBHOOK_SECRET>.",
+    `Laat de zelfscan na afloop een POST doen naar ${crmUrl("/api/webhooks/scan")} met header x-webhook-secret: <WEBHOOK_SECRET>.`,
     "JSON: { ref?, email?, name?, domain?, url?, score?, grade?, summary?, reportUrl?, findings?: [{ severity, title }] }. Minimaal ref, email, domain of url.",
     "ref komt uit de persoonlijke link ({{scan_link}}); zo zie je per variant/angle wie de scan echt doet. Zonder ref matcht het CRM op e-mail en daarna op domein; onbekend = nieuwe inbound lead.",
     "Gevolg: reeks stopt, tier gaat omhoog, opvolgtaak op Vandaag met een concept op het zwakste punt, en een melding in Slack #acquisitie.",

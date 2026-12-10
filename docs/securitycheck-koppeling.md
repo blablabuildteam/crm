@@ -31,7 +31,7 @@ Content-Type: application/json
   "domain": "acme.nl",
   "level": 1,
   "crmCompanyId": "uuid",
-  "callbackUrl": "https://crm-blablabuild.vercel.app/api/webhooks/vibecheck",
+  "callbackUrl": "https://crm.blablabuild.com/api/webhooks/vibecheck",
   "consent": {
     "text": "Opdracht voor de Vibe Check getekend op 2026-12-09 (offerte 41). De klant gaf toestemming voor niveau 1 (passief) op acme.nl. Gestart door kevin vanuit het CRM.",
     "at": "2026-12-10T10:00:00Z", "agreementDate": "2026-12-09", "agreementRef": "offerte 41", "approvedBy": "kevin", "source": "crm"
@@ -110,7 +110,7 @@ En in `scanWorkflow`:
   } finally {
 ```
 
-Voor scans die niet uit het CRM komen (formulier, Claude Code-sessie) kan dezelfde melding ook: zet dan `CRM_WEBHOOK_URL` = `https://crm-blablabuild.vercel.app/api/webhooks/vibecheck`.
+Voor scans die niet uit het CRM komen (formulier, Claude Code-sessie) kan dezelfde melding ook: zet dan `CRM_WEBHOOK_URL` = `https://crm.blablabuild.com/api/webhooks/vibecheck`.
 Het CRM koppelt dan op domein. In `finishManualSession` (manual-session.ts) na `persistScan`, als gewone functie zonder `'use step'`.
 
 ## Wat het CRM doet met de melding
@@ -122,7 +122,7 @@ Het CRM koppelt dan op domein. In `finishManualSession` (manual-session.ts) na `
 ## Testen
 
 ```bash
-curl -X POST https://crm-blablabuild.vercel.app/api/webhooks/vibecheck \
+curl -X POST https://crm.blablabuild.com/api/webhooks/vibecheck \
   -H "Content-Type: application/json" -H "x-webhook-secret: $SECURITYCHECK_SECRET" \
   -d '{"runId":"test-1","domain":"blablabuild.com","level":1,"status":"done","grade":"C","headline":"Testmelding","counts":{"high":1}}'
 ```
