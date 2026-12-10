@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import * as apollo from "@/lib/apollo";
 import { refreshSignals } from "./signals";
+import { DECISION_MAKER_FILTERS, pickDecisionMakers, roleOf } from "@/lib/roles";
 
 const { companies, contacts, targetGroupMembers, targetGroups } = schema;
 
@@ -14,9 +15,7 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
   const [group] = await d.select().from(targetGroups).where(eq(targetGroups.id, targetGroupId));
   if (!group) throw new Error("Doelgroep niet gevonden");
   const filters = group.apolloFilters ?? {};
-  const peopleFilters: apollo.PeopleFilters = opts.people ?? (filters.people as apollo.PeopleFilters) ?? {
-    person_seniorities: ["founder", "owner", "c_suite", "head"],
-  };
+  const peopleFilters: apollo.PeopleFilters = opts.people ?? (filters.people as apollo.PeopleFilters) ?? DECISION_MAKER_FILTERS;
   const companyFilters = { ...filters };
   delete (companyFilters as Record<string, unknown>).people;
 
@@ -57,16 +56,28 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
     // Publieke signalen: DNS-mailcheck, stack-labels en tier (geen request naar de website zelf)
     await refreshSignals([...idByOrg.values()]).catch((e) => console.error("[sourcing] signals", e));
 
-    const people = await apollo.searchPeople([...idByOrg.keys()], peopleFilters, 1, 100);
-    const enriched = opts.reveal === false ? people : await apollo.enrichPeople(people.map((p) => p.id));
+    // Gratis zoeken (titels zichtbaar), dan per bedrijf alleen de CTO/tech en de founder/CEO kiezen,
+    // en alléén die twee verrijken: dat scheelt Apollo-credits.
+    const found: apollo.ApolloPerson[] = [];
+    for (let pp = 1; pp <= 4; pp++) {
+      const batch = await apollo.searchPeople([...idByOrg.keys()], peopleFilters, pp, 100);
+      found.push(...batch);
+      if (batch.length < 100) break;
+    }
+    const orgKey = (p: apollo.ApolloPerson) => idByOrg.get(p.organization_id ?? p.organization?.id ?? "") ?? idByName.get((p.organization?.name ?? "").trim().toLowerCase()) ?? "";
+    const perCompany = new Map<string, apollo.ApolloPerson[]>();
+    for (const p of found) { const k = orgKey(p); if (k) perCompany.set(k, [...(perCompany.get(k) ?? []), p]); }
+    const chosen = [...perCompany.values()].flatMap((list) => pickDecisionMakers(list));
+    const enriched = opts.reveal === false ? chosen : await apollo.enrichPeople(chosen.map((p) => p.id));
+    const chosenCompany = new Map(chosen.map((p) => [p.id, orgKey(p)]));
     for (const p of enriched) {
       // api_search geeft geen organization_id terug (alleen de naam); bulk_match wel.
-      const companyId = idByOrg.get(p.organization_id ?? p.organization?.id ?? "")
-        ?? idByName.get((p.organization?.name ?? "").trim().toLowerCase()) ?? null;
+      const companyId = chosenCompany.get(p.id) || idByOrg.get(p.organization_id ?? p.organization?.id ?? "")
+        || idByName.get((p.organization?.name ?? "").trim().toLowerCase()) || null;
       if (!companyId) continue;
       await d.insert(contacts).values({
         companyId, apolloPersonId: p.id, firstName: p.first_name ?? null, lastName: p.last_name ?? null,
-        title: p.title ?? null, seniority: p.seniority ?? null, email: p.email ?? null,
+        title: p.title ?? null, seniority: p.seniority ?? null, email: p.email ?? null, role: roleOf(p.title),
         emailStatus: p.email_status ?? null, linkedinUrl: p.linkedin_url ?? null,
         city: p.city ?? null, country: p.country ?? null, phone: p.phone_numbers?.[0]?.sanitized_number ?? null,
         apolloData: { headline: p.headline, departments: p.departments, subdepartments: p.subdepartments, twitter: p.twitter_url, photo: p.photo_url, history: p.employment_history?.slice(0, 5) },
@@ -74,7 +85,7 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
       }).onConflictDoUpdate({
         target: contacts.apolloPersonId,
         set: {
-          email: p.email ?? null, emailStatus: p.email_status ?? null, title: p.title ?? null,
+          email: p.email ?? null, emailStatus: p.email_status ?? null, title: p.title ?? null, role: roleOf(p.title),
           city: p.city ?? null, country: p.country ?? null,
           apolloData: { headline: p.headline, departments: p.departments, subdepartments: p.subdepartments, twitter: p.twitter_url, photo: p.photo_url, history: p.employment_history?.slice(0, 5) },
           updatedAt: sql`now()`,

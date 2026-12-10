@@ -7,6 +7,7 @@ import { FORMATS } from "@/lib/playbook";
 import type { Research } from "@/lib/ai";
 import { saveCompanyFields, researchCompanyAction, refreshSignalsAction, saveCompanySegment } from "../../actions";
 import { TIER_INFO, AUTO_PREFIXES } from "@/lib/signals";
+import { ROLE_LABEL } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
 
@@ -109,6 +110,7 @@ export default async function Company({ params }: PageProps<"/companies/[id]">) 
                 <li key={p.id}><Link href={`/people/${p.id}`} className="flex items-center gap-3 rounded-xl p-1.5 hover:bg-white/[0.03]">
                   <Avatar name={`${p.firstName ?? ""} ${p.lastName ?? ""}`} src={(p.apolloData as { photo?: string } | null)?.photo} size={8} />
                   <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{p.firstName} {p.lastName}</div><div className="truncate text-xs text-muted">{p.title}</div></div>
+                  {p.role && p.role !== "other" && <Pill tone="accent">{ROLE_LABEL[p.role]}</Pill>}
                   {p.hook ? <Pill tone="good">hook</Pill> : p.hookDraft ? <Pill tone="accent">concept</Pill> : null}
                   <StageBadge stage={p.stage} />
                 </Link></li>))}</ul>)}

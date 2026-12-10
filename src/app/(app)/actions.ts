@@ -72,6 +72,7 @@ export async function upsertVariant(f: FormData) {
     format: str(f, "format") ?? "custom", requiresHook: f.get("requiresHook") === "on",
     testedVariable: str(f, "testedVariable"), apolloSequenceId: str(f, "apolloSequenceId"), sendVia,
     angle: str(f, "angle"), offer: str(f, "offer"), tiers: f.getAll("tiers").map(String).filter(Boolean),
+    roles: f.getAll("roles").map(String).filter(Boolean),
   };
   const d = db();
   const [v] = await d.insert(schema.variants).values(values).onConflictDoUpdate({ target: [schema.variants.campaignId, schema.variants.key], set: values }).returning();

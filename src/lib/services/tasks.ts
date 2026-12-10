@@ -1,8 +1,10 @@
-import { and, eq, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
+import { and, eq, isNotNull, lte, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { addBusinessDays, render } from "@/lib/schedule";
-import { buildVars } from "@/lib/vars";
+import { buildVars, colleagueOf } from "@/lib/vars";
 import { advanceStage, recordEvent } from "./events";
+import { stopSequence, stopCompany } from "./stop";
+export { stopSequence, stopCompany };
 
 const { tasks, enrollments, variantSteps, contacts, companies } = schema;
 
@@ -27,7 +29,7 @@ export async function materializeTasks(now = new Date()) {
     const kind = s.channel === "linkedin_dm" && c.linkedinStatus !== "connected" ? "linkedin_connect" : s.channel;
     await d.insert(tasks).values({
       contactId: c.id, companyId: co?.id, enrollmentId: e.id, stepNo: s.stepNo, kind,
-      title: CHANNELS[kind]?.label ?? kind, body: render(s.body ?? "", buildVars(c, co, e.hookSnapshot)), dueAt: now,
+      title: CHANNELS[kind]?.label ?? kind, body: render(s.body ?? "", buildVars(c, co, e.hookSnapshot, await colleagueOf(c))), dueAt: now,
     }).onConflictDoNothing();
     await d.update(enrollments).set({ status: "waiting_task", nextSendAt: null }).where(eq(enrollments.id, e.id));
   }
@@ -61,7 +63,7 @@ export async function completeTask(taskId: string, outcome: string) {
   if (t.contactId && outcome === "replied") {
     await d.update(contacts).set({ linkedinStatus: "replied" }).where(eq(contacts.id, t.contactId));
     await recordEvent({ contactId: t.contactId, type: "linkedin_reply", source: "manual", externalId: `lireply:${t.id}`, enrollmentId: t.enrollmentId });
-    await stopSequence(t.contactId, "replied");
+    await stopCompany(t.contactId, "replied");
     return;
   }
   if (t.enrollmentId && t.stepNo) await scheduleAfter(t.enrollmentId, t.stepNo);
@@ -76,15 +78,6 @@ export async function scheduleAfter(enrollmentId: string, stepNo: number, from =
   await d.update(enrollments).set(next
     ? { status: "active", nextStepNo: next.stepNo, nextSendAt: addBusinessDays(from, Math.max(0, next.delayDays)) }
     : { status: "finished", nextStepNo: null, nextSendAt: null }).where(eq(enrollments.id, enrollmentId));
-}
-
-/** Stopt alle lopende reeksen + open taken van een contact (reply, bounce, zelfscan...). */
-export async function stopSequence(contactId: string, status: string) {
-  const d = db();
-  await d.update(enrollments).set({ status, nextSendAt: null })
-    .where(and(eq(enrollments.contactId, contactId), inArray(enrollments.status, ["active", "waiting_task"])));
-  await d.update(tasks).set({ status: "cancelled" })
-    .where(and(eq(tasks.contactId, contactId), eq(tasks.status, "open"), isNotNull(tasks.enrollmentId)));
 }
 
 export async function addFollowupTask(input: { contactId?: string | null; companyId?: string | null; title: string; body?: string; dueAt?: Date }) {

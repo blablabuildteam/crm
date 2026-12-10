@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { db, schema } from "@/db";
 
 type Contact = typeof schema.contacts.$inferSelect;
@@ -12,6 +12,7 @@ export const VARS: Record<string, string> = {
   vibe_hook: "door een mens goedgekeurde hook",
   mail_finding: "uitkomst DNS-mailcheck, bv. 'jullie DMARC staat op p=none en SPF mist Google Workspace' (alleen als er iets mis is)",
   scan_link: "persoonlijke zelfscan-link met ?ref= (scan wordt aan dit contact gekoppeld)",
+  colleague_first_name: "voornaam van de andere beslisser (founder ↔ CTO), bv. 'Ik heb {{colleague_first_name}} ook even gemaild'",
 };
 
 export function scanLink(refCode: string | null | undefined) {
@@ -20,8 +21,9 @@ export function scanLink(refCode: string | null | undefined) {
   return `${base}${base.includes("?") ? "&" : "?"}ref=${refCode}`;
 }
 
-export function buildVars(c: Contact, co: Company | null | undefined, hookSnapshot?: string | null): Record<string, string | null | undefined> {
+export function buildVars(c: Contact, co: Company | null | undefined, hookSnapshot?: string | null, colleague?: Contact | null): Record<string, string | null | undefined> {
   return {
+    colleague_first_name: colleague?.firstName,
     first_name: c.firstName, last_name: c.lastName, company: co?.name, city: c.city ?? co?.city,
     domain: co?.domain?.replace(/^www\./, ""), vibe_hook: c.hook ?? hookSnapshot,
     mail_finding: co?.mailCheck?.finding, scan_link: scanLink(c.refCode),
@@ -43,4 +45,12 @@ export async function ensureRefCode(c: Contact) {
   await db().update(schema.contacts).set({ refCode: code }).where(eq(schema.contacts.id, c.id));
   c.refCode = code;
   return code;
+}
+
+/** De andere beslisser bij hetzelfde bedrijf (founder ↔ CTO), voor {{colleague_first_name}}. */
+export async function colleagueOf(c: Contact): Promise<Contact | null> {
+  if (!c.companyId) return null;
+  const others = await db().select().from(schema.contacts).where(and(eq(schema.contacts.companyId, c.companyId), ne(schema.contacts.id, c.id)));
+  const want = c.role === "tech" ? ["founder", "founder_tech"] : ["tech", "founder_tech"];
+  return others.find((o) => want.includes(o.role ?? "") && o.firstName) ?? others.find((o) => (o.role === "founder" || o.role === "tech") && o.firstName) ?? null;
 }

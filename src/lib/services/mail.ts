@@ -4,8 +4,8 @@ import { decrypt, encrypt } from "@/lib/crypto";
 import { Gmail, buildRaw, exchangeCode, header, plainText, refreshAccessToken, stripQuoted } from "@/lib/gmail";
 import { addBusinessDays, hasUnfilled, inSendWindow, render } from "@/lib/schedule";
 import { handleReply, recordEvent } from "./events";
-import { stopSequence } from "./tasks";
-import { buildVars } from "@/lib/vars";
+import { stopCompany, stopSequence } from "./stop";
+import { buildVars, colleagueOf } from "@/lib/vars";
 
 const { mailboxes, enrollments, contacts, companies, variants, variantSteps, messages, suppressions } = schema;
 const PER_RUN_PER_MAILBOX = 4; // cron elke 15 min → max ±16/uur: een menselijk tempo
@@ -56,7 +56,7 @@ export async function sendDue(now = new Date()) {
         if (!step) { await stop("finished"); continue; }
         if (step.channel !== "email") continue; // LinkedIn/bellen: wordt een taak op Vandaag (materializeTasks)
 
-        const vars = buildVars(c, co, e.hookSnapshot);
+        const vars = buildVars(c, co, e.hookSnapshot, await colleagueOf(c));
         const firstMail = !e.gmailThreadId;
         const body = render(step.body, vars) + (mb.signature ? `\n\n${mb.signature}` : "");
         const subject = firstMail || !e.subject ? render(step.subject ?? v.subject ?? "", vars) : (e.subject.startsWith("Re:") ? e.subject : `Re: ${e.subject}`);
@@ -137,6 +137,7 @@ export async function syncInbox() {
       await stopSequence(contactId, "replied");
       const cls = await handleReply({ contactId, text: reply, subject: header(m, "Subject") ?? undefined, source: "gmail", externalId: m.id, enrollmentId: enr?.id ?? null })
         .catch((err) => { console.error("[syncInbox] classificatie mislukt", err); return null; });
+      if (!cls) await stopCompany(contactId, "replied"); // geen label = veilig kiezen: niemand bij dit bedrijf meer mailen
       // afwezigheidsmelding: reeks over 5 werkdagen hervatten
       if (cls?.label === "ooo" && enr?.nextStepNo) {
         await d.update(enrollments).set({ status: "active", nextSendAt: addBusinessDays(new Date(), 5) }).where(eq(enrollments.id, enr.id));

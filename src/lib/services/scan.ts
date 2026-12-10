@@ -5,7 +5,8 @@ import { notifySlack, crmUrl } from "@/lib/slack";
 import { newRefCode } from "@/lib/vars";
 import { recordEvent } from "./events";
 import { recomputeCompany } from "./signals";
-import { addFollowupTask, stopSequence } from "./tasks";
+import { addFollowupTask } from "./tasks";
+import { stopCompany } from "./stop";
 
 const { contacts, companies, events } = schema;
 const FREE_MAIL = /@(gmail|googlemail|hotmail|outlook|live|icloud|me|yahoo|ziggo|kpnmail|proton|protonmail)\./i;
@@ -46,7 +47,7 @@ export async function handleScanResult(input: ScanInput) {
   const externalId = input.id ?? `${input.ref ?? email ?? domain}:${new Date().toISOString().slice(0, 13)}`;
   if (contact) {
     await recordEvent({ contactId: contact.id, type: "scan_completed", source: "zelfscan", externalId, payload: { ...scan, raw: undefined } });
-    await stopSequence(contact.id, "scanned");
+    await stopCompany(contact.id, "scanned");
   } else if (company) {
     await d.insert(events).values({ companyId: company.id, type: "scan_completed", source: "zelfscan", externalId, payload: { ...scan, raw: undefined } }).onConflictDoNothing();
   }

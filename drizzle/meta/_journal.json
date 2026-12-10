@@ -43,6 +43,13 @@
       "when": 1796928841286,
       "tag": "0005_signals_tasks",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796930697190,
+      "tag": "0006_roles",
+      "breakpoints": true
     }
   ]
 }

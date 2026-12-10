@@ -1,4 +1,5 @@
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { roleOf } from "@/lib/roles";
 import { db, schema } from "@/db";
 import { checkMailDomain } from "@/lib/mailcheck";
 import { autoLabels, mergeLabels, scoreCompany } from "@/lib/signals";
@@ -13,6 +14,10 @@ export async function recomputeCompany(id: string) {
   const labels = mergeLabels(co.labels ?? [], autoLabels(co));
   const { tier, reasons } = scoreCompany(co, labels);
   await d.update(companies).set({ labels, tierReasons: reasons, ...(co.tierManual ? {} : { tier }), updatedAt: sql`now()` }).where(eq(companies.id, id));
+  // Rol (founder/CTO) invullen voor contacten die die nog niet hebben
+  for (const c of await d.select().from(schema.contacts).where(and(eq(schema.contacts.companyId, id), isNull(schema.contacts.role)))) {
+    await d.update(schema.contacts).set({ role: roleOf(c.title) }).where(eq(schema.contacts.id, c.id));
+  }
   return { labels, tier: co.tierManual ? co.tier : tier };
 }
 

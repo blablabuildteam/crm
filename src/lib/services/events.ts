@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { classifyReply } from "@/lib/ai";
 import { notifySlack, crmUrl } from "@/lib/slack";
+import { stopCompany, stopSequence } from "./stop";
 
 const { events, contacts, companies, replyClassifications, suppressions, enrollments, variants } = schema;
 type EventType = (typeof schema.eventTypeEnum.enumValues)[number];
@@ -72,6 +73,9 @@ export async function handleReply(input: { contactId: string; text: string; subj
   const ctx = await contactContext(input.contactId);
   const cls = await classifyReply(input.text, { subject: input.subject, companyName: ctx.company?.name });
   await d.insert(replyClassifications).values({ eventId: ev.id, label: cls.label, confidence: cls.confidence, summary: cls.summary, suggestedNextStep: cls.suggested_next_step });
+  // Afwezig of verkeerde persoon: de collega (founder/CTO) loopt gewoon door. Anders stopt het hele bedrijf.
+  if (cls.label === "ooo" || cls.label === "wrong_person") await stopSequence(input.contactId, "replied");
+  else await stopCompany(input.contactId, "replied");
 
   if (cls.label === "positive") {
     await recordEvent({ contactId: input.contactId, type: "positive_reply", source: "ai", externalId: `${ev.id}:positive`, enrollmentId: input.enrollmentId });

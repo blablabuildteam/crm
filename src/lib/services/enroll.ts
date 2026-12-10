@@ -2,7 +2,8 @@ import { and, eq, inArray, isNotNull, notExists, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import * as apollo from "@/lib/apollo";
 import { pickVariant } from "@/lib/variants";
-import { ensureRefCode, usedVars } from "@/lib/vars";
+import { colleagueOf, ensureRefCode, usedVars } from "@/lib/vars";
+import { addBusinessDays } from "@/lib/schedule";
 
 const { campaigns, variants, variantSteps, enrollments, contacts, companies, targetGroupMembers, suppressions, events, mailboxes } = schema;
 
@@ -36,7 +37,8 @@ export async function enrollNextBatch(campaignId: string) {
   if (activeVariants.some((v) => v.sendVia !== "apollo") && !mailbox) throw new Error("Koppel eerst een Gmail-adres (Instellingen)");
   const allRequireHook = activeVariants.every((v) => v.requiresHook);
 
-  // Kandidaten: in doelgroep, e-mail geverifieerd, niet al ingeschreven in een campagne, niet gesuppressed, max 1 per bedrijf per batch.
+  // Kandidaten: in doelgroep, e-mail geverifieerd, niet al ingeschreven, niet gesuppressed,
+  // en geen bedrijf waar al een gesprek loopt (reply, zelfscan of verder in de funnel).
   const candidates = await d.select({ contact: contacts, company: companies }).from(contacts)
     .innerJoin(companies, eq(contacts.companyId, companies.id))
     .innerJoin(targetGroupMembers, and(eq(targetGroupMembers.companyId, companies.id), eq(targetGroupMembers.targetGroupId, campaign.targetGroupId)))
@@ -47,11 +49,31 @@ export async function enrollNextBatch(campaignId: string) {
       allRequireHook ? isNotNull(contacts.hook) : undefined,
       notExists(d.select({ x: sql`1` }).from(enrollments).where(eq(enrollments.contactId, contacts.id))),
       notExists(d.select({ x: sql`1` }).from(suppressions).where(or(eq(suppressions.email, contacts.email), eq(suppressions.domain, companies.domain)))),
+      sql`not exists (select 1 from contacts c2 left join enrollments e2 on e2.contact_id = c2.id where c2.company_id = ${companies.id}
+        and (e2.status in ('replied','scanned','stopped_colleague') or c2.stage in ('positive','vibe_check','proposal','won','lost','do_not_contact')))`,
     ))
     .limit(budget * 3);
 
-  const seenCompanies = new Set<string>();
-  const batch = candidates.filter(({ company }) => !seenCompanies.has(company.id) && seenCompanies.add(company.id)).slice(0, budget);
+  // Per bedrijf max één founder/CEO en één CTO/tech per batch (founder_tech telt als allebei)
+  // Is er naast een "Co-founder & CTO" ook een founder/CEO, dan is de CTO hier "tech" en de CEO "founder".
+  const candCompanyIds = [...new Set(candidates.map((x) => x.company.id))];
+  const rolesAt = new Map<string, Set<string>>();
+  if (candCompanyIds.length) for (const r of await d.select({ co: contacts.companyId, role: contacts.role }).from(contacts).where(inArray(contacts.companyId, candCompanyIds))) {
+    rolesAt.set(r.co!, (rolesAt.get(r.co!) ?? new Set()).add(r.role ?? ""));
+  }
+  const effRole = (c: typeof contacts.$inferSelect) => (c.role === "founder_tech" && rolesAt.get(c.companyId ?? "")?.has("founder") ? "tech" : c.role);
+  const roleKeyOf = (r: string | null) => (r === "tech" ? ["tech"] : r === "founder" ? ["founder"] : r === "founder_tech" ? ["founder", "tech"] : ["other"]);
+  const roleKey = (c: typeof contacts.$inferSelect) => roleKeyOf(effRole(c));
+  const taken = new Set<string>();
+  const batch = candidates.filter(({ contact, company }) => {
+    const keys = roleKey(contact).map((k) => `${company.id}:${k}`);
+    if (keys.some((k) => taken.has(k))) return false;
+    keys.forEach((k) => taken.add(k));
+    return true;
+  }).slice(0, budget);
+  // Bedrijven waar al iemand loopt: de tweede persoon start later (gespreid, niet op dezelfde ochtend)
+  const companiesWithEnrollment = new Set((await d.select({ id: contacts.companyId }).from(enrollments).innerJoin(contacts, eq(contacts.id, enrollments.contactId))
+    .where(inArray(contacts.companyId, batch.map((b) => b.company.id).concat(["00000000-0000-0000-0000-000000000000"])))).map((r) => r.id));
 
   // Huidige stats per variant voor de allocatie
   const stats = await Promise.all(activeVariants.map(async (v) => {
@@ -66,7 +88,9 @@ export async function enrollNextBatch(campaignId: string) {
   const failures: string[] = [];
   for (const { contact, company } of batch) {
     // Variant past bij deze lead als de tier klopt en elke gebruikte {{variabele}} een waarde heeft
+    const colleague = await colleagueOf(contact);
     const have: Record<string, unknown> = {
+      colleague_first_name: colleague?.firstName,
       first_name: contact.firstName, company: company.name, city: contact.city ?? company.city, domain: company.domain,
       vibe_hook: contact.hook, mail_finding: company.mailCheck?.finding, scan_link: true, last_name: contact.lastName,
     };
@@ -74,6 +98,7 @@ export async function enrollNextBatch(campaignId: string) {
       const v = activeVariants.find((x) => x.id === st.id)!;
       if (v.requiresHook && !contact.hook) return false;
       if (v.tiers.length && !v.tiers.includes(company.tier ?? "")) return false;
+      if (v.roles.length && !roleKey(contact).some((r) => v.roles.includes(r))) return false;
       return [...(needs.get(v.id) ?? [])].every((k) => !!have[k]);
     });
     if (!eligible.length) continue;
@@ -81,10 +106,13 @@ export async function enrollNextBatch(campaignId: string) {
     const variant = activeVariants.find((v) => v.id === variantId)!;
     if (variant.sendVia !== "apollo") {
       await ensureRefCode(contact);
-      // CRM verstuurt zelf: inplannen; sendDue() verstuurt binnen het venster in een menselijk tempo
+      // CRM verstuurt zelf: inplannen; sendDue() verstuurt binnen het venster in een menselijk tempo.
+      // Tweede persoon bij hetzelfde bedrijf: 2 werkdagen later, zodat ze niet tegelijk een mail krijgen.
+      const second = companiesWithEnrollment.has(company.id);
+      companiesWithEnrollment.add(company.id);
       await d.insert(enrollments).values({
         contactId: contact.id, campaignId, variantId, hookSnapshot: contact.hook, status: "active", mailboxId: mailbox!.id,
-        nextStepNo: 1, nextSendAt: new Date(Date.now() + Math.floor(Math.random() * 90) * 60 * 1000),
+        nextStepNo: 1, nextSendAt: second ? addBusinessDays(new Date(), 2) : new Date(Date.now() + Math.floor(Math.random() * 90) * 60 * 1000),
       });
       stats.find((st) => st.id === variantId)!.sent++;
       enrolled++;

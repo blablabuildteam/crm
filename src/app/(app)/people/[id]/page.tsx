@@ -6,6 +6,7 @@ import { Card, Table, Button, StageBadge, PageHeader, Avatar, KV, Pill, ago, STA
 import { FORMATS } from "@/lib/playbook";
 import { classifyPastedReply, addNote, setStage, draftHookAction, approveHookAction, savePersonNotes, setLinkedinStatus, addTaskAction, completeTaskAction } from "../../actions";
 import { scanLink } from "@/lib/vars";
+import { ROLE_LABEL } from "@/lib/roles";
 import { CHANNELS } from "@/lib/services/tasks";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +38,7 @@ export default async function Person({ params }: PageProps<"/people/[id]">) {
         <Avatar name={name} src={ad.photo} size={16} />
         <div className="min-w-0 flex-1">
           <PageHeader eyebrow="Person" title={<span className="flex items-center gap-3">{name} <StageBadge stage={c.stage} /></span>}
-            sub={<>{c.title}{co && <> · <Link href={`/companies/${co.id}`} className="text-ink hover:underline">{co.name}</Link></>}{c.city && <> · {c.city}</>}</>} />
+            sub={<>{c.role && c.role !== "other" && <><Pill tone="accent">{ROLE_LABEL[c.role]}</Pill> </>}{c.title}{co && <> · <Link href={`/companies/${co.id}`} className="text-ink hover:underline">{co.name}</Link></>}{c.city && <> · {c.city}</>}</>} />
         </div>
         <form action={setStage} className="flex items-center gap-2">
           <input type="hidden" name="contactId" value={id} />

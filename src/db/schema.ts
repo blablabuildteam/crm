@@ -109,6 +109,8 @@ export const contacts = pgTable("contacts", {
   refCode: text("ref_code"),
   /** none | visited | requested | connected | messaged | replied */
   linkedinStatus: text("linkedin_status"),
+  /** founder | tech | founder_tech | other (uit de functietitel) */
+  role: text("role"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
@@ -173,6 +175,8 @@ export const variants = pgTable("variants", {
   offer: text("offer"),
   /** Alleen voor bedrijven in deze tiers (leeg = alle). */
   tiers: text("tiers").array().notNull().default([]),
+  /** Voor welke rol: founder (zakelijk) en/of tech (CTO). Leeg = iedereen. founder_tech telt voor allebei. */
+  roles: text("roles").array().notNull().default([]),
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("variants_campaign_key_uq").on(t.campaignId, t.key)]);

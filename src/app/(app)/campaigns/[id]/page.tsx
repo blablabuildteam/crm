@@ -11,6 +11,7 @@ import { upsertVariant, toggleVariant, setCampaignStatus, enrollNow } from "../.
 import { ANGLES, OFFERS, MAX_STEPS } from "@/lib/angles";
 import { TIER_INFO } from "@/lib/signals";
 import { VARS } from "@/lib/vars";
+import { ROLE_LABEL } from "@/lib/roles";
 import { CHANNELS } from "@/lib/services/tasks";
 
 /** Aanbevolen ritme voor een nieuwe variant: LinkedIn en mail om en om. */
@@ -64,7 +65,7 @@ export default async function Campaign({ params }: PageProps<"/campaigns/[id]">)
             const z = base && f.variant_id !== base.variant_id ? zScore(base.positive, base.sent, f.positive, f.sent) : null;
             return [
               <span key="v" className="flex items-center gap-2"><Pill tone="accent">{f.key}</Pill><span className={f.active ? "" : "text-faint line-through"}>{f.name}</span></span>,
-              <span key="f" className="text-xs text-muted">{FORMATS[(v?.format ?? "custom") as keyof typeof FORMATS]?.name}<br /><span className="text-faint">{v?.angle ? ANGLES[v.angle]?.name : "geen angle"} · {v?.offer ? OFFERS[v.offer]?.name : "–"}{v?.tiers.length ? ` · tier ${v.tiers.join("")}` : ""}</span><br /><span className="text-faint">{allSteps.filter((x) => x.variantId === v?.id).map((x) => CHANNELS[x.channel]?.short ?? x.channel).join(" → ")}</span></span>,
+              <span key="f" className="text-xs text-muted">{FORMATS[(v?.format ?? "custom") as keyof typeof FORMATS]?.name}<br /><span className="text-faint">{v?.angle ? ANGLES[v.angle]?.name : "geen angle"} · {v?.offer ? OFFERS[v.offer]?.name : "–"}{v?.tiers.length ? ` · tier ${v.tiers.join("")}` : ""}{v?.roles.length ? ` · ${v.roles.map((r) => ROLE_LABEL[r]).join(" + ")}` : ""}</span><br /><span className="text-faint">{allSteps.filter((x) => x.variantId === v?.id).map((x) => CHANNELS[x.channel]?.short ?? x.channel).join(" → ")}</span></span>,
               <span key="s" className="tabular-nums">{f.sent}</span>, pct(f.replied, f.sent),
               <InlineBar key="p" value={f.sent ? f.positive / f.sent : 0} max={maxRate} label={pct(f.positive, f.sent)} />,
               pct(f.meetings, f.sent),
@@ -96,6 +97,8 @@ export default async function Campaign({ params }: PageProps<"/campaigns/[id]">)
               </div>
               <div className="text-sm"><span className="mb-1.5 block text-xs font-medium text-muted">Voor welke tiers? (niks aangevinkt = alle)</span>
                 <div className="flex gap-4">{["A", "B", "C"].map((t) => <label key={t} className="flex items-center gap-1.5 text-muted"><input type="checkbox" name="tiers" value={t} defaultChecked={v?.tiers.includes(t)} className="h-4 w-4 rounded" /> {TIER_INFO[t].name}</label>)}</div></div>
+              <div className="text-sm"><span className="mb-1.5 block text-xs font-medium text-muted">Voor wie? (niks aangevinkt = iedereen; &ldquo;founder + CTO&rdquo; telt voor allebei)</span>
+                <div className="flex gap-4">{[["founder", "Founder/CEO – zakelijk risico"], ["tech", "CTO/tech – technisch"]].map(([r, l]) => <label key={r} className="flex items-center gap-1.5 text-muted"><input type="checkbox" name="roles" value={r} defaultChecked={v?.roles.includes(r)} className="h-4 w-4 rounded" /> {l}</label>)}</div></div>
               <label className="block text-sm"><span className="mb-1.5 block text-xs font-medium text-muted">Format</span>
                 <select name="format" defaultValue={v?.format ?? "nine_word"} className="w-full rounded-lg px-3 py-2">
                   {Object.entries(FORMATS).map(([k, f]) => <option key={k} value={k}>{f.name}</option>)}

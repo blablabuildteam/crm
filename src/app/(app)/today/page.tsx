@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import { Card, PageHeader, Pill, Avatar, Stat } from "@/components/ui";
 import { CopyButton } from "@/components/copy-button";
 import { CHANNELS } from "@/lib/services/tasks";
+import { ROLE_LABEL } from "@/lib/roles";
 import { completeTaskAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -54,7 +55,7 @@ export default async function Today() {
                     <div className="min-w-0">
                       {c ? <Link href={`/people/${c.id}`} className="font-medium hover:underline">{name}</Link> : <span className="font-medium">{name}</span>}
                       <div className="truncate text-xs text-muted">{c?.title}{co && <> · <Link href={`/companies/${co.id}`} className="hover:underline">{co.name}</Link></>}</div>
-                      <div className="mt-1 flex flex-wrap gap-1">{co?.tier && <Pill tone={co.tier === "A" ? "good" : "neutral"}>tier {co.tier}</Pill>}{c?.linkedinStatus && <Pill>{c.linkedinStatus}</Pill>}{t.stepNo && <Pill>stap {t.stepNo}</Pill>}</div>
+                      <div className="mt-1 flex flex-wrap gap-1">{co?.tier && <Pill tone={co.tier === "A" ? "good" : "neutral"}>tier {co.tier}</Pill>}{c?.role && c.role !== "other" && <Pill tone="accent">{ROLE_LABEL[c.role]}</Pill>}{c?.linkedinStatus && <Pill>{c.linkedinStatus}</Pill>}{t.stepNo && <Pill>stap {t.stepNo}</Pill>}</div>
                     </div>
                   </div>
                   <div className="min-w-0">
