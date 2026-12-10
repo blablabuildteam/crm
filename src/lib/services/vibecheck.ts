@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import type { VibeCheck } from "@/db/schema";
+import type { VibeCheck, VibeCheckRun } from "@/db/schema";
 import { notifySlack, crmUrl } from "@/lib/slack";
 import { addBusinessDays } from "@/lib/schedule";
 import { addFollowupTask } from "./tasks";
@@ -12,7 +12,11 @@ export type VibeCheckInput = {
   counts?: VibeCheck["counts"]; reportUrl?: string | null; finishedAt?: string;
 };
 
-export const SECURITYCHECK_URL = process.env.SECURITYCHECK_URL ?? "https://securitycheck-one.vercel.app";
+export const SECURITYCHECK_URL = (process.env.SECURITYCHECK_URL ?? "https://securitycheck-one.vercel.app").replace(/\/$/, "");
+/** Eén gedeeld geheim voor beide richtingen (CRM → Securitycheck en terug). Zelfde waarde in beide Vercel-projecten. */
+export const securitycheckReady = () => !!process.env.SECURITYCHECK_SECRET;
+/** Fases waarin scannen mag: er is getekend. */
+export const SIGNED_STAGES = ["vibe_check", "proposal", "won"];
 const host = (s: string) => s.replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[/?#]/)[0].toLowerCase();
 
 /**
@@ -20,11 +24,23 @@ const host = (s: string) => s.replace(/^https?:\/\//, "").replace(/^www\./, "").
  * zet de vervolgstappen uit het proces klaar (gesprek van een uur, hertest binnen 3 maanden) en meldt het in #vibe-check.
  * Idempotent op runId: een tweede melding van dezelfde scan maakt geen dubbele taken.
  */
-export async function handleVibeCheckReport(input: VibeCheckInput) {
+export async function handleVibeCheckReport(input: VibeCheckInput & { crmCompanyId?: string; error?: string }) {
   const d = db();
   const domain = host(input.domain);
-  let [company] = await d.select().from(companies).where(sql`lower(regexp_replace(${companies.domain}, '^www\\.', '')) = ${domain}`).limit(1);
+  let [company] = input.crmCompanyId && /^[0-9a-f-]{36}$/i.test(input.crmCompanyId) ? await d.select().from(companies).where(eq(companies.id, input.crmCompanyId)) : [];
+  if (!company) [company] = await d.select().from(companies).where(sql`lower(regexp_replace(${companies.domain}, '^www\\.', '')) = ${domain}`).limit(1);
   if (!company) [company] = await d.insert(companies).values({ name: domain, domain, labels: ["bron:vibecheck"], stage: "vibe_check" }).returning();
+
+  if (input.status === "failed") {
+    const [ev] = await d.insert(events).values({ companyId: company.id, type: "note", source: "securitycheck", externalId: `${input.runId}:failed`, payload: { runId: input.runId, error: input.error ?? null } })
+      .onConflictDoNothing().returning({ id: events.id });
+    if (company.vibeCheckRun?.runId === input.runId) await d.update(companies).set({ vibeCheckRun: null }).where(eq(companies.id, company.id));
+    if (ev) {
+      await addFollowupTask({ companyId: company.id, title: `Vibe Check-scan mislukt voor ${company.name}: kijk in Securitycheck`, body: `${input.error ?? "Geen foutmelding meegegeven."}\n${SECURITYCHECK_URL}/scans/${input.runId}` });
+      await notifySlack("vibecheck", `⚠️ Vibe Check-scan mislukt: ${company.name}`, { Fout: input.error ?? null }, crmUrl(`/companies/${company.id}`));
+    }
+    return { companyId: company.id, duplicate: !ev };
+  }
 
   const vc: VibeCheck = {
     runId: input.runId, level: input.level ?? null, grade: input.grade ?? null, headline: input.headline ?? null,
@@ -33,7 +49,10 @@ export async function handleVibeCheckReport(input: VibeCheckInput) {
   };
   const [ev] = await d.insert(events).values({ companyId: company.id, type: "vibe_check_report", source: "securitycheck", externalId: input.runId, payload: { ...vc, status: input.status } })
     .onConflictDoNothing().returning({ id: events.id });
-  await d.update(companies).set({ vibeCheck: vc, vibeCheckAt: new Date(vc.finishedAt), updatedAt: sql`now()` }).where(eq(companies.id, company.id));
+  await d.update(companies).set({
+    vibeCheck: vc, vibeCheckAt: new Date(vc.finishedAt), updatedAt: sql`now()`,
+    ...(company.vibeCheckRun?.runId === input.runId ? { vibeCheckRun: null } : {}),
+  }).where(eq(companies.id, company.id));
   if (!ev) return { companyId: company.id, duplicate: true };
 
   const c = vc.counts;
@@ -52,4 +71,46 @@ export async function handleVibeCheckReport(input: VibeCheckInput) {
     Cijfer: vc.grade, Vondsten: summary, Kop: vc.headline, Niveau: vc.level ? `niveau ${vc.level}` : null,
   }, crmUrl(`/companies/${company.id}`));
   return { companyId: company.id, duplicate: false };
+}
+
+/**
+ * CRM → Securitycheck: start een Vibe Check-scan voor een bedrijf dat getekend heeft.
+ * De toestemming (wie, wanneer, welke opdracht, welk niveau) gaat mee en komt in het scanrecord van Securitycheck.
+ * Het rapport komt later terug via /api/webhooks/vibecheck (handleVibeCheckReport).
+ */
+export async function startVibeCheck(companyId: string, opts: { level: 1 | 2; agreementDate: string; agreementRef?: string | null; startedBy: string }) {
+  const secret = process.env.SECURITYCHECK_SECRET;
+  if (!secret) throw new Error("De koppeling met Securitycheck staat nog niet aan (SECURITYCHECK_SECRET ontbreekt).");
+  const d = db();
+  const [co] = await d.select().from(companies).where(eq(companies.id, companyId));
+  if (!co) throw new Error("Bedrijf niet gevonden");
+  if (!SIGNED_STAGES.includes(co.stage)) throw new Error("Scannen mag pas na een getekende opdracht: zet het bedrijf eerst op fase Vibe check.");
+  if (!co.domain) throw new Error("Dit bedrijf heeft geen domein.");
+  if (co.vibeCheckRun) throw new Error("Er loopt al een scan voor dit bedrijf.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(opts.agreementDate) || new Date(opts.agreementDate) > new Date()) throw new Error("Vul de datum in waarop de opdracht getekend is (niet in de toekomst).");
+
+  const domain = host(co.domain);
+  const consentText = `Opdracht voor de Vibe Check getekend op ${opts.agreementDate}${opts.agreementRef ? ` (${opts.agreementRef})` : ""}. `
+    + `De klant gaf toestemming voor niveau ${opts.level} (${opts.level === 2 ? "actief" : "passief"}) op ${domain}. Gestart door ${opts.startedBy} vanuit het CRM.`;
+  const res = await fetch(`${SECURITYCHECK_URL}/api/crm/scans`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret}` },
+    body: JSON.stringify({
+      domain, level: opts.level, crmCompanyId: co.id, callbackUrl: crmUrl("/api/webhooks/vibecheck"),
+      consent: { text: consentText, at: new Date().toISOString(), agreementDate: opts.agreementDate, agreementRef: opts.agreementRef ?? null, approvedBy: opts.startedBy, source: "crm" },
+    }),
+    cache: "no-store",
+  }).catch((e) => { throw new Error(`Securitycheck niet bereikbaar: ${e instanceof Error ? e.message : e}`); });
+  const body = await res.json().catch(() => ({})) as { runId?: string; scanUrl?: string; error?: string };
+  if (res.status === 404) throw new Error("Securitycheck heeft de CRM-ingang (/api/crm/scans) nog niet. Start de scan voorlopig in Securitycheck zelf; het rapport komt hier vanzelf binnen.");
+  if (res.status === 401 || res.status === 403) throw new Error("Securitycheck weigert de sleutel: staat SECURITYCHECK_SECRET in beide Vercel-projecten op dezelfde waarde?");
+  if (!res.ok || !body.runId) throw new Error(`Securitycheck weigerde de scan (${res.status})${body.error ? `: ${body.error}` : ""}`);
+
+  const run: VibeCheckRun = {
+    runId: body.runId, domain, level: opts.level, startedAt: new Date().toISOString(), startedBy: opts.startedBy,
+    agreementDate: opts.agreementDate, agreementRef: opts.agreementRef ?? null, scanUrl: body.scanUrl ?? `${SECURITYCHECK_URL}/scans/${body.runId}`,
+  };
+  await d.update(companies).set({ vibeCheckRun: run, updatedAt: sql`now()` }).where(eq(companies.id, co.id));
+  await d.insert(events).values({ companyId: co.id, type: "vibe_check_started", source: "crm", externalId: `${body.runId}:started`, payload: { ...run, consent: consentText } }).onConflictDoNothing();
+  return run;
 }

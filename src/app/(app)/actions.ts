@@ -11,6 +11,7 @@ import { syncApollo } from "@/lib/services/sync";
 import { completeTask, materializeTasks, addFollowupTask } from "@/lib/services/tasks";
 import { refreshSignals, recomputeCompany } from "@/lib/services/signals";
 import { STARTER_VARIANTS } from "@/lib/starter";
+import { startVibeCheck } from "@/lib/services/vibecheck";
 import { PRESETS } from "@/lib/presets";
 import { ANGLES, MAX_STEPS } from "@/lib/angles";
 import { runCompanyResearch, draftHook, approveHook } from "@/lib/services/research";
@@ -273,4 +274,20 @@ export async function createTargetGroupFromPreset(f: FormData) {
     name: p.name, description: p.why, label: p.label, angle: `${ANGLES[p.angle]?.name}: ${ANGLES[p.angle]?.pain}`, apolloFilters: p.filters(),
   }).returning();
   redirect(`/target-groups/${g.id}`);
+}
+
+export async function startVibeCheckAction(f: FormData) {
+  const id = str(f, "companyId")!;
+  let q: string;
+  try {
+    if (f.get("confirm") !== "on") throw new Error("Vink aan dat de klant getekend heeft en toestemming gaf.");
+    const level = str(f, "level") === "2" ? 2 : 1;
+    if (level === 2 && f.get("confirmActive") !== "on") throw new Error("Niveau 2 (actief) alleen als de klant daar expliciet voor tekende: vink dat aan.");
+    await startVibeCheck(id, { level, agreementDate: str(f, "agreementDate") ?? "", agreementRef: str(f, "agreementRef"), startedBy: await currentUser() });
+    q = "vc=gestart";
+  } catch (e) {
+    q = `vcfout=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`;
+  }
+  revalidatePath(`/companies/${id}`);
+  redirect(`/companies/${id}?${q}#vibecheck`);
 }

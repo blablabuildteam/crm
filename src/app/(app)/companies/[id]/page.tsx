@@ -5,20 +5,19 @@ import { db, schema } from "@/db";
 import { Card, Button, StageBadge, PageHeader, KV, Pill, Avatar, Field } from "@/components/ui";
 import { FORMATS } from "@/lib/playbook";
 import type { Research } from "@/lib/ai";
-import { saveCompanyFields, researchCompanyAction, refreshSignalsAction, saveCompanySegment } from "../../actions";
+import { saveCompanyFields, researchCompanyAction, refreshSignalsAction, saveCompanySegment, startVibeCheckAction } from "../../actions";
 import { TIER_INFO, AUTO_PREFIXES } from "@/lib/signals";
 import { ROLE_LABEL } from "@/lib/roles";
-import { SECURITYCHECK_URL } from "@/lib/services/vibecheck";
+import { SECURITYCHECK_URL, SIGNED_STAGES, securitycheckReady } from "@/lib/services/vibecheck";
 
-const SIGNED = ["vibe_check", "proposal", "won"];
 const SEV: [string, string, "bad" | "warn" | "neutral"][] = [["critical", "kritiek", "bad"], ["high", "hoog", "bad"], ["medium", "middel", "warn"], ["low", "laag", "neutral"], ["info", "info", "neutral"]];
 
 export const dynamic = "force-dynamic";
 
 type Enrichment = { description?: string; keywords?: string[]; tech?: string[]; founded?: number; revenue?: string; funding?: string; fundingStage?: string; lastFundingDate?: string; website?: string };
 
-export default async function Company({ params }: PageProps<"/companies/[id]">) {
-  const { id } = await params;
+export default async function Company({ params, searchParams }: PageProps<"/companies/[id]">) {
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
   const d = db();
   const [[co], people, groups] = await Promise.all([
     d.select().from(schema.companies).where(eq(schema.companies.id, id)),
@@ -100,7 +99,7 @@ export default async function Company({ params }: PageProps<"/companies/[id]">) 
               </div>)}
           </Card>
 
-          <Card title="🛡️ Vibe Check" right={co.vibeCheckAt ? <span className="text-xs text-faint">{co.vibeCheckAt.toLocaleString("nl-NL", { dateStyle: "medium" })}</span> : null}>
+          <div id="vibecheck" /><Card title="🛡️ Vibe Check" right={co.vibeCheckAt ? <span className="text-xs text-faint">{co.vibeCheckAt.toLocaleString("nl-NL", { dateStyle: "medium" })}</span> : null}>
             <div className="space-y-3 text-sm">
               {co.vibeCheck && (
                 <div className="space-y-2">
@@ -109,12 +108,34 @@ export default async function Company({ params }: PageProps<"/companies/[id]">) 
                     <Pill key={k} tone={tone}>{co.vibeCheck!.counts[k as keyof typeof co.vibeCheck.counts]} {label}</Pill>)}</div>
                   {co.vibeCheck.reportUrl && <a href={co.vibeCheck.reportUrl} target="_blank" className="text-xs text-violet-300 hover:underline">Rapport in Securitycheck ↗</a>}
                 </div>)}
-              {SIGNED.includes(co.stage) ? (
-                <div className="flex flex-wrap items-center gap-3">
-                  <a href={SECURITYCHECK_URL} target="_blank" className="rounded-lg bg-white/[0.06] px-3 py-1.5 text-xs font-medium hover:bg-white/[0.1]">{co.vibeCheck ? "Hertest starten" : "Scan starten"} in Securitycheck ↗</a>
-                  <span className="text-xs text-faint">Domein: {co.domain ?? "–"} · alleen met getekende opdracht en toestemming van de klant</span>
+              {typeof sp.vcfout === "string" && <p className="rounded-lg bg-red-400/10 px-3 py-2 text-xs text-red-300">{sp.vcfout}</p>}
+              {sp.vc === "gestart" && <p className="rounded-lg bg-emerald-400/10 px-3 py-2 text-xs text-emerald-300">Scan gestart. Het rapport verschijnt hier vanzelf, meestal binnen 20–40 minuten.</p>}
+              {co.vibeCheckRun ? (
+                <div className="rounded-lg border border-line px-3 py-2 text-xs text-muted">
+                  <div className="flex items-center gap-2 text-ink"><span className="h-2 w-2 animate-pulse rounded-full bg-violet-400" /> Scan loopt · niveau {co.vibeCheckRun.level} · {co.vibeCheckRun.domain}</div>
+                  <div className="mt-1">Gestart {new Date(co.vibeCheckRun.startedAt).toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" })} door {co.vibeCheckRun.startedBy} · opdracht getekend {co.vibeCheckRun.agreementDate}{co.vibeCheckRun.agreementRef ? ` (${co.vibeCheckRun.agreementRef})` : ""}</div>
+                  {co.vibeCheckRun.scanUrl && <a href={co.vibeCheckRun.scanUrl} target="_blank" className="mt-1 inline-block text-violet-300 hover:underline">Live volgen in Securitycheck ↗</a>}
                 </div>
-              ) : <p className="text-xs text-faint">Scannen kan pas na een getekende opdracht (voorwaarden: geen test, ook geen &quot;even snel kijken&quot;). Zet het bedrijf op fase Vibe check zodra er getekend is.</p>}
+              ) : !SIGNED_STAGES.includes(co.stage) ? (
+                <p className="text-xs text-faint">Scannen kan pas na een getekende opdracht (voorwaarden: geen test, ook geen &quot;even snel kijken&quot;). Zet het bedrijf op fase Vibe check zodra er getekend is.</p>
+              ) : !securitycheckReady() ? (
+                <p className="text-xs text-faint">De koppeling met Securitycheck staat nog niet aan. Tot dan: <a href={SECURITYCHECK_URL} target="_blank" className="text-violet-300 hover:underline">start de scan in Securitycheck ↗</a>; het rapport komt hier vanzelf binnen zodra die melding aan staat.</p>
+              ) : (
+                <form action={startVibeCheckAction} className="space-y-3">
+                  <input type="hidden" name="companyId" value={id} />
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <Field label="Opdracht getekend op" name="agreementDate" type="date" defaultValue={new Date().toISOString().slice(0, 10)} />
+                    <Field label="Kenmerk (optioneel)" name="agreementRef" placeholder="offerte 2026-041" />
+                  </div>
+                  <div className="space-y-1 text-xs">
+                    <label className="flex items-center gap-2"><input type="radio" name="level" value="1" defaultChecked /> Niveau 1 · passief: wat een browser ook ophaalt</label>
+                    <label className="flex items-center gap-2"><input type="radio" name="level" value="2" /> Niveau 2 · actief: paden raden, eigen requests, shell</label>
+                    <label className="ml-5 flex items-center gap-2 text-faint"><input type="checkbox" name="confirmActive" /> De klant tekende expliciet voor actief testen</label>
+                  </div>
+                  <label className="flex items-start gap-2 text-xs"><input type="checkbox" name="confirm" className="mt-0.5" /> <span>De klant heeft de opdracht getekend en toestemming gegeven om <b>{co.domain ?? "–"}</b> en subdomeinen te scannen. Dit gaat als toestemmingsbewijs mee naar Securitycheck.</span></label>
+                  <Button>Vibe Check-scan starten</Button>
+                </form>
+              )}
             </div>
           </Card>
           {co.scan && (

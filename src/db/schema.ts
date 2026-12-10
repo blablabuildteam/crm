@@ -19,7 +19,7 @@ export const eventTypeEnum = pgEnum("event_type", [
   "unsubscribed", "spam_complaint", "positive_reply", "negative_reply",
   "ooo", "meeting_booked", "note", "stage_change",
   "linkedin_visit", "linkedin_request", "linkedin_connected", "linkedin_message", "linkedin_reply", "scan_completed",
-  "vibe_check_report",
+  "vibe_check_started", "vibe_check_report",
 ]);
 
 export type MailCheck = {
@@ -35,6 +35,12 @@ export type VibeCheck = {
   runId: string; level: number | null; grade: string | null; headline: string | null;
   counts: Partial<Record<"critical" | "high" | "medium" | "low" | "info", number>>;
   reportUrl: string | null; finishedAt: string;
+};
+
+/** Een Vibe Check-scan die vanuit het CRM is gestart en nog loopt. De toestemming gaat mee naar Securitycheck. */
+export type VibeCheckRun = {
+  runId: string; domain: string; level: 1 | 2; startedAt: string; startedBy: string;
+  agreementDate: string; agreementRef: string | null; scanUrl: string | null;
 };
 
 export type ScanResult = {
@@ -79,6 +85,8 @@ export const companies = pgTable("companies", {
   /** Laatste betaalde Vibe Check (Securitycheck), los van de gratis zelfscan hierboven. */
   vibeCheck: jsonb("vibe_check").$type<VibeCheck>(),
   vibeCheckAt: timestamp("vibe_check_at", { withTimezone: true }),
+  /** Loopt er nu een scan (gestart vanuit het CRM)? Leeg zodra het rapport of een fout binnenkomt. */
+  vibeCheckRun: jsonb("vibe_check_run").$type<VibeCheckRun>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
