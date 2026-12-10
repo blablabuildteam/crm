@@ -16,6 +16,18 @@ if (local) {
   const { neon } = await import("@neondatabase/serverless");
   const { drizzle } = await import("drizzle-orm/neon-http");
   const { migrate } = await import("drizzle-orm/neon-http/migrator");
-  await migrate(drizzle(neon(url)), { migrationsFolder: "./drizzle" });
+  // Neon schaalt naar nul: na een rustige periode kan het endpoint even nodig hebben om te starten.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await migrate(drizzle(neon(url)), { migrationsFolder: "./drizzle" });
+      break;
+    } catch (e) {
+      const msg = String(e?.cause?.message ?? e?.message ?? e);
+      if (attempt >= 6 || !/taking longer than expected|HTTP status 5\d\d|fetch failed|ECONNRESET|ETIMEDOUT/i.test(msg)) throw e;
+      const wait = attempt * 5;
+      console.log(`[migrate] database nog niet klaar (poging ${attempt}), opnieuw over ${wait}s`);
+      await new Promise((r) => setTimeout(r, wait * 1000));
+    }
+  }
 }
 console.log("[migrate] database is up-to-date");
