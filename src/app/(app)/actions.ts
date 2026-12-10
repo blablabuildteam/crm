@@ -10,6 +10,7 @@ import { handleReply, recordEvent, advanceStage, findEnrollment } from "@/lib/se
 import { syncApollo } from "@/lib/services/sync";
 import { completeTask, materializeTasks, addFollowupTask } from "@/lib/services/tasks";
 import { refreshSignals, recomputeCompany } from "@/lib/services/signals";
+import { STARTER_VARIANTS } from "@/lib/starter";
 import { PRESETS } from "@/lib/presets";
 import { ANGLES, MAX_STEPS } from "@/lib/angles";
 import { runCompanyResearch, draftHook, approveHook } from "@/lib/services/research";
@@ -49,9 +50,26 @@ export async function createCampaign(f: FormData) {
   const [c] = await db().insert(schema.campaigns).values({
     name: str(f, "name") ?? "Nieuwe campagne",
     targetGroupId: str(f, "targetGroupId"),
-    dailyNewContactLimit: Number(str(f, "dailyNewContactLimit") ?? 30),
+    dailyNewContactLimit: Number(str(f, "dailyNewContactLimit") ?? 15),
   }).returning();
+  if (f.get("starter") === "on") await addStarterVariants(c.id);
   redirect(`/campaigns/${c.id}`);
+}
+
+async function addStarterVariants(campaignId: string) {
+  const d = db();
+  for (const sv of STARTER_VARIANTS) {
+    const firstMail = sv.steps.find((x) => x.channel === "email");
+    const [v] = await d.insert(schema.variants).values({
+      campaignId, key: sv.key, name: sv.name, hypothesis: sv.hypothesis, subject: sv.subject, body: firstMail?.body ?? null,
+      format: sv.format, requiresHook: false, testedVariable: sv.testedVariable, sendVia: "gmail",
+      angle: sv.angle, offer: sv.offer, tiers: sv.tiers, roles: sv.roles,
+    }).onConflictDoNothing().returning();
+    if (!v) continue;
+    await d.insert(schema.variantSteps).values(sv.steps.map((st, i) => ({
+      variantId: v.id, stepNo: i + 1, channel: st.channel, delayDays: st.delayDays, body: st.body, subject: st === firstMail ? sv.subject : null,
+    })));
+  }
 }
 
 export async function upsertVariant(f: FormData) {

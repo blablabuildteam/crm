@@ -40,7 +40,9 @@ export default async function TargetGroup({ params }: PageProps<"/target-groups/
           <form action={createCampaign} className="space-y-3">
             <input type="hidden" name="targetGroupId" value={id} />
             <Field label="Naam" name="name" defaultValue={`${g.name} – vibe check`} />
-            <Field label="Max nieuwe contacten per dag" name="dailyNewContactLimit" type="number" defaultValue={30} />
+            <Field label="Max nieuwe contacten per dag" name="dailyNewContactLimit" type="number" defaultValue={15} />
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="starter" defaultChecked className="mt-1" />
+              <span>Met startpakket: 3 kant-en-klare varianten (founder, CTO, mailcheck), elk met mail + LinkedIn in 6 stappen. Aan te passen in de campagne.</span></label>
             <Button>Campagne aanmaken</Button>
           </form>
         </Card>

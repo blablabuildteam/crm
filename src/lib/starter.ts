@@ -1,0 +1,70 @@
+/**
+ * Startpakket: drie kant-en-klare varianten zodat een nieuwe campagne meteen kan draaien.
+ * Volgens de 5 regels (/playbook): kort, geen zelfintroductie, vraag om een reply, alleen publieke signalen,
+ * nooit suggereren dat we hun app getest hebben. Elke variant is in het CRM aan te passen.
+ * Geen {{vibe_hook}}: ze draaien zonder handwerk. Wil je een persoonlijke hook, maak dan een variant met "vereist hook".
+ */
+export type StarterStep = { channel: string; delayDays: number; body: string };
+export type StarterVariant = {
+  key: string; name: string; hypothesis: string; subject: string; format: string;
+  angle: string; offer: string; roles: string[]; tiers: string[]; testedVariable: string; steps: StarterStep[];
+};
+
+const visit: StarterStep = { channel: "linkedin_visit", delayDays: 0, body: "" };
+const connect: StarterStep = {
+  channel: "linkedin_connect", delayDays: 2,
+  body: "Hoi {{first_name}}, ik mailde je net over security van apps die snel gebouwd worden. Mag ik hier ook connecten?",
+};
+const dmScan: StarterStep = {
+  channel: "linkedin_dm", delayDays: 2,
+  body: "Hoi {{first_name}}, voor als het handig is: dit is de zelfscan waar ik over mailde. Duurt een paar minuten, je ziet direct waar je staat.\n\n{{scan_link}}\n\nLaat je weten wat eruit kwam?",
+};
+const breakup: StarterStep = {
+  channel: "email", delayDays: 4,
+  body: "{{first_name}}, laatste mail hierover, beloofd.\n\nSpeelt security nu gewoon niet bij {{company}}? Helemaal prima, laat het even weten en ik laat je met rust. Of ligt het bij iemand anders?",
+};
+
+export const STARTER_VARIANTS: StarterVariant[] = [
+  {
+    key: "A", name: "Founder · klant of investeerder vraagt erom", format: "nine_word", angle: "due_diligence", offer: "vraag",
+    roles: ["founder"], tiers: [], testedVariable: "angle",
+    hypothesis: "Founders reageren op de zakelijke vraag (klant/investeerder wil een rapport), niet op techniek.",
+    subject: "vraag over {{company}}",
+    steps: [
+      visit,
+      { channel: "email", delayDays: 1, body: "Hoi {{first_name}},\n\nGrote klanten en investeerders vragen vroeg of laat: is jullie app ooit door iemand van buiten bekeken?\n\nWat antwoorden jullie dan nu: een rapport, of een eerlijk \"nog niet\"?" },
+      connect,
+      { channel: "email", delayDays: 3, body: "{{first_name}}, nog één gedachte: de meeste teams die we spreken parkeren dit bij \"na de volgende release\". Begrijpelijk.\n\nZal ik je de zelfscan sturen? Een paar minuten, en je hebt iets om te laten zien als die vraag komt." },
+      dmScan,
+      breakup,
+    ],
+  },
+  {
+    key: "B", name: "CTO · snel gebouwd, wie kijkt mee?", format: "nine_word", angle: "snel_gebouwd", offer: "zelfscan",
+    roles: ["tech"], tiers: [], testedVariable: "angle",
+    hypothesis: "Tech-mensen reageren op de eerlijke vraag wie er naast het bouwen naar security kijkt.",
+    subject: "wie kijkt er mee bij {{company}}?",
+    steps: [
+      visit,
+      { channel: "email", delayDays: 1, body: "Hoi {{first_name}},\n\nEerlijke vraag: wie kijkt er bij {{company}} naar security als er een feature in een middag live gaat?\n\nJij, naast al het andere, of iemand van buiten?" },
+      connect,
+      { channel: "email", delayDays: 3, body: "{{first_name}}, veel teams bouwen nu deels met AI (Cursor, Lovable, Copilot). Snel, maar dingen als row-level security of een key in de frontend glippen er dan makkelijk tussendoor.\n\nZal ik je de zelfscan sturen? Duurt een paar minuten." },
+      dmScan,
+      breakup,
+    ],
+  },
+  {
+    key: "C", name: "Mailcheck · gratis DNS-fix", format: "bad_review", angle: "mail_spoof", offer: "fix",
+    roles: ["founder"], tiers: [], testedVariable: "offer",
+    hypothesis: "Iets concreets en controleerbaars weggeven (de DNS-fix) levert meer replies op dan een vraag.",
+    subject: "{{domain}} en jullie mail",
+    steps: [
+      visit,
+      { channel: "email", delayDays: 1, body: "Hoi {{first_name}},\n\nKleine, maar wel handig om te weten: {{mail_finding}}. Dat staat gewoon in de publieke DNS, en het maakt het makkelijker om mail te sturen die van @{{domain}} lijkt te komen.\n\nZal ik je de regels sturen die dat dichtzetten?" },
+      connect,
+      { channel: "email", delayDays: 3, body: "{{first_name}}, zal ik ze gewoon sturen? Wie jullie DNS beheert, heeft het in tien minuten gefixt.\n\nWe doen ook de vibe check van apps zelf, maar dat is voor later." },
+      dmScan,
+      breakup,
+    ],
+  },
+];
