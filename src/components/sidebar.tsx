@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Wordmark } from "./logo";
 
 const NAV: { href: string; label: string; icon: string; group?: string }[] = [
   { href: "/", label: "Overzicht", icon: "M3 12l9-8 9 8M5 10v10h14V10" },
@@ -20,12 +21,8 @@ export function Sidebar({ user, logout }: { user: string; logout: () => Promise<
   const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
   return (
     <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-panel/60 px-3 py-5 backdrop-blur md:flex">
-      <Link href="/" className="mb-8 flex items-center gap-2.5 px-2">
-        <div className="vibe-bg grid h-8 w-8 place-items-center rounded-lg text-sm font-bold text-white shadow-[0_6px_24px_-6px_rgba(192,38,211,.7)]">V</div>
-        <div className="leading-tight">
-          <div className="text-sm font-semibold">Vibe Check</div>
-          <div className="text-[11px] text-faint">acquisitie-CRM</div>
-        </div>
+      <Link href="/" className="mb-8 px-2">
+        <Wordmark sub="Vibe Check · acquisitie-CRM" />
       </Link>
       <nav className="flex-1 space-y-0.5">
         {NAV.map((n, i) => {

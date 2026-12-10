@@ -1,3 +1,4 @@
+import { Wordmark } from "@/components/logo";
 import { LoginForm } from "./form";
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
@@ -10,10 +11,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         <div className="orb orb-2 absolute bottom-[-80px] right-[-40px] h-[460px] w-[460px] rounded-full bg-fuchsia-600/40" />
         <div className="orb absolute bottom-40 left-40 h-[260px] w-[260px] rounded-full bg-orange-500/30" />
         <div className="relative flex h-full flex-col justify-between p-12">
-          <div className="flex items-center gap-3">
-            <div className="vibe-bg grid h-9 w-9 place-items-center rounded-xl text-sm font-bold text-white">V</div>
-            <span className="text-sm font-medium tracking-wide text-ink/80">blablabuild · acquisitie</span>
-          </div>
+          <Wordmark size="lg" />
           <div className="max-w-lg">
             <p className="mb-4 text-xs font-medium uppercase tracking-[0.25em] text-muted">Vibe Check CRM</p>
             <h1 className="text-5xl font-semibold leading-[1.05] tracking-tight">
@@ -34,7 +32,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         <div className="orb absolute right-10 top-10 h-64 w-64 rounded-full bg-violet-700/25 lg:hidden" />
         <div className="vibe-ring relative w-full max-w-sm rounded-3xl bg-panel/80 p-8 shadow-2xl backdrop-blur-xl">
           <div className="mb-8">
-            <div className="vibe-bg mb-5 grid h-11 w-11 place-items-center rounded-2xl text-lg font-bold text-white lg:hidden">V</div>
+            <div className="mb-6 lg:hidden"><Wordmark sub="Vibe Check CRM" /></div>
             <h2 className="text-2xl font-semibold tracking-tight">Welkom terug</h2>
             <p className="mt-1 text-sm text-muted">Log in om je pipeline te zien.</p>
           </div>
