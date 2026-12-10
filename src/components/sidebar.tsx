@@ -13,6 +13,7 @@ const NAV: { href: string; label: string; icon: string; group?: string }[] = [
   { href: "/research", label: "Research", icon: "M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-4.3-4.3" },
   { href: "/target-groups", label: "Doelgroepen", icon: "M12 21a9 9 0 100-18 9 9 0 000 18zM12 16a4 4 0 100-8 4 4 0 000 8z", group: "Outreach" },
   { href: "/campaigns", label: "Campagnes", icon: "M4 6h16M4 12h10M4 18h6", group: "Outreach" },
+  { href: "/insights", label: "Wat werkt", icon: "M4 20V10M10 20V4M16 20v-7M22 20H2", group: "Outreach" },
   { href: "/playbook", label: "Playbook", icon: "M5 4h10a4 4 0 014 4v12H9a4 4 0 01-4-4V4zM9 8h6M9 12h6" , group: "Outreach" },
   { href: "/settings", label: "Instellingen", icon: "M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-2.9 1.2V21a2 2 0 11-4 0v-.1A1.7 1.7 0 006 19.7l-.1.1a2 2 0 11-2.8-2.8l.1-.1A1.7 1.7 0 003 14H3a2 2 0 110-4h.1A1.7 1.7 0 004.3 6.1l-.1-.1a2 2 0 112.8-2.8l.1.1A1.7 1.7 0 0010 3.1V3a2 2 0 114 0v.1a1.7 1.7 0 002.9 1.2l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 001.2 2.9H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z", group: "Systeem" },
 ];

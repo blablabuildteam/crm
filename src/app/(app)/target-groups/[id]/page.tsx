@@ -61,7 +61,7 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
                 {boxes.map((m) => <option key={m.id} value={m.id}>{m.email}</option>)}
               </select></label>
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="starter" defaultChecked className="mt-1" />
-              <span>Met startpakket: 3 kant-en-klare varianten (founder, CTO, mailcheck), elk met mail + LinkedIn in 6 stappen. Aan te passen in de campagne.</span></label>
+              <span>Met startpakket: 4 kant-en-klare varianten (founder, mailcheck, CTO zonder en CTO mét link in de eerste mail), elk met mail + LinkedIn in 6 stappen. Aan te passen in de campagne.</span></label>
             <Button>Campagne aanmaken</Button>
           </form>
         </Card>

@@ -1,5 +1,5 @@
 /**
- * Startpakket: drie kant-en-klare varianten zodat een nieuwe campagne meteen kan draaien.
+ * Startpakket: vier kant-en-klare varianten zodat een nieuwe campagne meteen kan draaien.
  * Volgens de 5 regels (/playbook): kort, geen zelfintroductie, vraag om een reply, alleen publieke signalen,
  * nooit suggereren dat we hun app getest hebben. Elke variant is in het CRM aan te passen.
  * Geen {{vibe_hook}}: ze draaien zonder handwerk. Wil je een persoonlijke hook, maak dan een variant met "vereist hook".
@@ -50,6 +50,20 @@ export const STARTER_VARIANTS: StarterVariant[] = [
       connect,
       { channel: "email", delayDays: 3, body: "{{first_name}}, veel teams bouwen nu deels met AI (Cursor, Lovable, Copilot). Snel, maar dingen als row-level security of een key in de frontend glippen er dan makkelijk tussendoor.\n\nZal ik je de zelfscan sturen? Duurt een paar minuten." },
       dmScan,
+      breakup,
+    ],
+  },
+  {
+    key: "D", name: "CTO · zelfscan-link direct", format: "teardown", angle: "snel_gebouwd", offer: "zelfscan",
+    roles: ["tech"], tiers: [], testedVariable: "link",
+    hypothesis: "Zelfde vraag als B, maar met de zelfscan-link meteen erbij: levert dat meer warme leads op, of juist minder replies?",
+    subject: "wie kijkt er mee bij {{company}}?",
+    steps: [
+      visit,
+      { channel: "email", delayDays: 1, body: "Hoi {{first_name}},\n\nEerlijke vraag: wie kijkt er bij {{company}} naar security als er een feature in een middag live gaat?\n\nWil je zelf zien waar je staat, dan duurt deze zelfscan een paar minuten:\n{{scan_link}}\n\nOf is dat al geregeld?" },
+      connect,
+      { channel: "email", delayDays: 3, body: "{{first_name}}, heb je de zelfscan al kunnen draaien? Als je wilt, lopen we de uitkomst samen in een kwartier door. Zal ik een tijd voorstellen?" },
+      { channel: "linkedin_dm", delayDays: 2, body: "Hoi {{first_name}}, ik mailde je over de zelfscan. Speelt security nu gewoon niet, ook prima. Laat je het even weten?" },
       breakup,
     ],
   },
