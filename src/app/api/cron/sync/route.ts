@@ -1,0 +1,22 @@
+import { eq } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { syncApollo } from "@/lib/services/sync";
+import { enrollNextBatch } from "@/lib/services/enroll";
+import { safeEqual } from "@/lib/secrets";
+
+export const maxDuration = 300;
+
+/** Draait via Vercel Cron (zie vercel.json). Vercel stuurt Authorization: Bearer $CRON_SECRET mee. */
+export async function GET(req: Request) {
+  if (!safeEqual(req.headers.get("authorization"), `Bearer ${process.env.CRON_SECRET}`)) {
+    return new Response("unauthorized", { status: 401 });
+  }
+  const url = new URL(req.url);
+  const result: Record<string, unknown> = {};
+  result.sync = await syncApollo().catch((e) => ({ error: String(e) }));
+  if (url.searchParams.get("enroll") !== "0") {
+    const active = await db().select({ id: schema.campaigns.id }).from(schema.campaigns).where(eq(schema.campaigns.status, "active"));
+    result.enroll = await Promise.all(active.map((c) => enrollNextBatch(c.id).catch((e) => ({ error: String(e) }))));
+  }
+  return Response.json(result);
+}

@@ -1,69 +1,61 @@
-import Image from "next/image";
+import { desc, eq, sql } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { Card, Stat, Table, A, Button, StageBadge, pct } from "@/components/ui";
+import { syncNow } from "./actions";
 
-export default function Home() {
+export const dynamic = "force-dynamic";
+
+export default async function Dashboard() {
+  const d = db();
+  const [counts] = await d.select({
+    companies: sql<number>`(select count(*)::int from companies)`,
+    contacts: sql<number>`(select count(*)::int from contacts)`,
+    contacted: sql<number>`(select count(distinct contact_id)::int from events where type='sent')`,
+    opened: sql<number>`(select count(distinct contact_id)::int from events where type='opened')`,
+    replied: sql<number>`(select count(distinct contact_id)::int from events where type='replied')`,
+    positive: sql<number>`(select count(distinct contact_id)::int from events where type='positive_reply')`,
+    meetings: sql<number>`(select count(distinct contact_id)::int from events where type='meeting_booked')`,
+    bounced: sql<number>`(select count(distinct contact_id)::int from events where type='bounced')`,
+  }).from(sql`(select 1) x`);
+
+  const recent = await d.select({ ev: schema.events, c: schema.contacts, co: schema.companies }).from(schema.events)
+    .leftJoin(schema.contacts, eq(schema.events.contactId, schema.contacts.id))
+    .leftJoin(schema.companies, eq(schema.events.companyId, schema.companies.id))
+    .where(sql`${schema.events.type} in ('replied','positive_reply','meeting_booked','clicked','unsubscribed','bounced')`)
+    .orderBy(desc(schema.events.occurredAt)).limit(25);
+
+  const hot = await d.select({ c: schema.contacts, co: schema.companies }).from(schema.contacts)
+    .leftJoin(schema.companies, eq(schema.contacts.companyId, schema.companies.id))
+    .where(sql`${schema.contacts.stage} in ('positive','engaged')`).orderBy(desc(schema.contacts.updatedAt)).limit(15);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+    <>
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-semibold">Dashboard</h1>
+        <form action={syncNow}><Button variant="ghost">Nu synchroniseren met Apollo</Button></form>
+      </div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-8">
+        <Stat label="Bedrijven" value={counts.companies} />
+        <Stat label="Contacten" value={counts.contacts} />
+        <Stat label="Benaderd" value={counts.contacted} />
+        <Stat label="Geopend*" value={counts.opened} sub={pct(counts.opened, counts.contacted)} />
+        <Stat label="Replies" value={counts.replied} sub={pct(counts.replied, counts.contacted)} />
+        <Stat label="Positief" value={counts.positive} sub={pct(counts.positive, counts.contacted)} />
+        <Stat label="Vibe checks" value={counts.meetings} sub={pct(counts.meetings, counts.contacted)} />
+        <Stat label="Bounces" value={counts.bounced} sub={pct(counts.bounced, counts.contacted)} />
+      </div>
+      <p className="text-xs text-zinc-500">* Opens zijn onbetrouwbaar (Apple Mail Privacy Protection, beveiligingsscanners). Stuur op replies en vibe checks.</p>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card title="Hete leads">
+          <Table head={["Naam", "Bedrijf", "Fase"]} empty="Nog geen hete leads."
+            rows={hot.map(({ c, co }) => [<A key="n" href={`/contacts/${c.id}`}>{c.firstName} {c.lastName}</A>, co?.name ?? "–", <StageBadge key="s" stage={c.stage} />])} />
+        </Card>
+        <Card title="Recente signalen">
+          <Table head={["Wanneer", "Wat", "Wie"]} empty="Nog geen activiteit."
+            rows={recent.map(({ ev, c, co }) => [ev.occurredAt.toLocaleString("nl-NL"), ev.type.replace("_", " "),
+              c ? <A key="c" href={`/contacts/${c.id}`}>{c.firstName} {c.lastName} · {co?.name}</A> : "–"])} />
+        </Card>
+      </div>
+    </>
   );
 }

@@ -15,3 +15,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Project
+
+- Next.js 16 (App Router, `src/proxy.ts` i.p.v. middleware), Drizzle + Neon Postgres, Apollo REST (`src/lib/apollo.ts`), Claude (`src/lib/ai.ts`), Slack incoming webhooks.
+- Na schemawijziging: `npm run db:generate` en de nieuwe migratie committen.
+- Controleren: `npm run typecheck && npm run lint && npm run build`.
