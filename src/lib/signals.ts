@@ -6,10 +6,10 @@ type Enrichment = { tech?: string[]; keywords?: string[]; lastFundingDate?: stri
 /** Moderne app-stacks: snel te bouwen (vaak met AI), en precies waar de vibe check lekken vindt. */
 export const STACKS: Record<string, RegExp> = {
   vercel: /vercel/i, nextjs: /next\.?js/i, supabase: /supabase/i, firebase: /firebase/i, netlify: /netlify/i,
-  react: /^react/i, bubble: /bubble/i, webflow: /webflow/i, lovable: /lovable/i, replit: /replit/i, heroku: /heroku/i,
+  react: /^react/i, bubble: /bubble/i, webflow: /webflow/i, lovable: /lovable/i, replit: /replit/i, heroku: /heroku/i, render: /^render/i, railway: /railway/i, auth0: /auth0/i,
   stripe: /stripe/i, aws: /amazon web services|aws/i, flutterflow: /flutterflow/i, retool: /retool/i,
 };
-const APP_STACKS = ["vercel", "nextjs", "supabase", "firebase", "netlify", "bubble", "lovable", "replit", "flutterflow", "retool"];
+const APP_STACKS = ["vercel", "nextjs", "supabase", "firebase", "netlify", "bubble", "lovable", "replit", "flutterflow", "retool", "render", "railway", "heroku", "auth0"];
 export const AUTO_PREFIXES = ["stack:", "mail:", "trigger:", "size:", "scan:", "funding:"];
 
 export function autoLabels(co: Company): string[] {
