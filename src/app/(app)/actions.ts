@@ -53,8 +53,9 @@ export async function createCampaign(f: FormData) {
   const [c] = await db().insert(schema.campaigns).values({
     name: str(f, "name") ?? "Nieuwe campagne",
     targetGroupId: str(f, "targetGroupId"),
-    dailyNewContactLimit: Number(str(f, "dailyNewContactLimit") ?? 15),
+    dailyNewContactLimit: Number(str(f, "dailyNewContactLimit") ?? 25),
     mailboxId: str(f, "mailboxId") || null,
+    linkedinTiers: f.getAll("linkedinTiers").map(String).filter((t) => ["A", "B", "C"].includes(t)),
   }).returning();
   if (f.get("starter") === "on") await addStarterVariants(c.id);
   redirect(`/campaigns/${c.id}`);
@@ -115,7 +116,11 @@ export async function toggleVariant(f: FormData) {
 
 export async function setCampaignMailbox(f: FormData) {
   const id = str(f, "campaignId")!;
-  await db().update(schema.campaigns).set({ mailboxId: str(f, "mailboxId") || null }).where(eq(schema.campaigns.id, id));
+  await db().update(schema.campaigns).set({
+    mailboxId: str(f, "mailboxId") || null,
+    linkedinTiers: f.getAll("linkedinTiers").map(String).filter((t) => ["A", "B", "C"].includes(t)),
+    dailyNewContactLimit: Math.max(1, Math.min(200, Number(str(f, "dailyNewContactLimit") ?? 25))),
+  }).where(eq(schema.campaigns.id, id));
   revalidatePath(`/campaigns/${id}`);
 }
 
@@ -221,7 +226,7 @@ export async function updateMailbox(f: FormData) {
   const id = str(f, "mailboxId")!;
   await db().update(schema.mailboxes).set({
     fromName: str(f, "fromName"), signature: str(f, "signature"), owner: str(f, "owner")?.toLowerCase() ?? null,
-    dailyLimit: Math.max(1, Math.min(200, Number(str(f, "dailyLimit") ?? 30))), active: f.get("active") === "on",
+    dailyLimit: Math.max(1, Math.min(200, Number(str(f, "dailyLimit") ?? 60))), active: f.get("active") === "on",
   }).where(eq(schema.mailboxes.id, id));
   revalidatePath("/settings");
 }

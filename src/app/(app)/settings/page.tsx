@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { desc } from "drizzle-orm";
+import { desc, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import * as apollo from "@/lib/apollo";
 import { Card, Table, Button, Field } from "@/components/ui";
@@ -91,6 +91,14 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
     db().select().from(schema.suppressions).orderBy(desc(schema.suppressions.createdAt)).limit(100),
   ]);
   const sentToday = Object.fromEntries(sent.map((r) => [r.mailboxId, r.n]));
+  // Past het volume? Bij volle reeksen verstuurt een campagne per dag ±(nieuwe per dag × mails per persoon).
+  const load = (await db().execute(sql`
+    select coalesce(sum(c.daily_new_contact_limit * coalesce((
+      select avg((select count(*) from variant_steps s where s.variant_id = v.id and s.channel = 'email'))
+      from variants v where v.campaign_id = c.id and v.active and v.send_via = 'gmail'), 0)), 0)::float as demand
+    from campaigns c where c.status = 'active'`)).rows[0] as { demand: number };
+  const capacity = mbs.filter((m) => m.active).reduce((s, m) => s + m.dailyLimit, 0);
+  const demand = Math.round(load.demand);
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Instellingen</h1>
@@ -112,7 +120,11 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
               <Field label="Max per dag" name="dailyLimit" type="number" defaultValue={m.dailyLimit} />
               <div className="md:col-span-4"><Button variant="ghost">Opslaan</Button></div>
             </form>))}
-            <p className="text-xs text-faint">Verzendritme: werkdagen 8:30–17:30 (NL), max 4 per kwartier per adres, opvolgingen als reply in hetzelfde gesprek. Hoofddomein? Houd de daglimiet op 20–30.</p>
+            {demand > 0 && <div className={`rounded-lg px-3 py-2 text-xs ${demand > capacity ? "bg-amber-400/10 text-amber-200" : "bg-white/[0.03] text-muted"}`}>
+              Actieve campagnes versturen bij volle reeksen ±<b>{demand}</b> mails per dag; de mailboxen samen mogen <b>{capacity}</b>.
+              {demand > capacity ? " Opvolgingen gaan dan schuiven: verhoog de daglimiet per mailbox of verlaag het aantal nieuwe mensen per dag in een campagne." : " Dat past."}
+            </div>}
+            <p className="text-xs text-faint">Verzendritme: werkdagen 8:30–17:30 (NL), max 4 per kwartier per adres, opvolgingen als reply in hetzelfde gesprek. Warm adres: begin rond 60 per dag en bouw in een paar weken op naar 100–120, zolang bounces onder 2% blijven en er geen spamklachten zijn.</p>
           </div>)}
       </Card>
       <div className="grid gap-6 lg:grid-cols-[1fr_1.3fr]">

@@ -54,7 +54,10 @@ export default async function Campaign({ params }: PageProps<"/campaigns/[id]">)
           <form action={setCampaignMailbox} className="flex items-center gap-2"><input type="hidden" name="campaignId" value={id} />
             <select name="mailboxId" defaultValue={c.mailboxId ?? ""} className="rounded-lg px-2 py-1.5 text-xs" aria-label="Verstuurt vanaf">
               <option value="">Vanaf: alle mailboxen</option>{boxes.map((m) => <option key={m.id} value={m.id}>Vanaf: {m.email}</option>)}
-            </select><Button variant="ghost">Opslaan</Button></form>
+            </select>
+            <span className="text-xs text-faint">LinkedIn:</span>{["A", "B", "C"].map((t) => <label key={t} className="flex items-center gap-1 text-xs"><input type="checkbox" name="linkedinTiers" value={t} defaultChecked={c.linkedinTiers.includes(t)} />{t}</label>)}
+            <input name="dailyNewContactLimit" type="number" defaultValue={c.dailyNewContactLimit} className="w-16 rounded-lg px-2 py-1.5 text-xs" aria-label="Nieuwe per dag" title="Nieuwe mensen per dag" /><span className="text-xs text-faint">/dag</span>
+            <Button variant="ghost">Opslaan</Button></form>
           <form action={setCampaignStatus}><input type="hidden" name="campaignId" value={id} /><input type="hidden" name="status" value={c.status === "active" ? "paused" : "active"} /><Button variant="ghost">{c.status === "active" ? "❚❚ Pauzeren" : "▶ Activeren"}</Button></form>
           <form action={enrollNow}><input type="hidden" name="campaignId" value={id} /><Button variant="vibe">Volgende batch inschrijven</Button></form>
         </>} />

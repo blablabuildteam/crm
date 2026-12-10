@@ -165,9 +165,11 @@ export const campaigns = pgTable("campaigns", {
   targetGroupId: uuid("target_group_id").references(() => targetGroups.id),
   status: text("status").notNull().default("draft"), // draft | active | paused | done
   /** Max. nieuwe contacten per dag (bescherming van de afzenderreputatie). */
-  dailyNewContactLimit: integer("daily_new_contact_limit").notNull().default(30),
+  dailyNewContactLimit: integer("daily_new_contact_limit").notNull().default(25),
   /** Vanaf welke mailbox deze campagne mailt. Leeg = verdelen over alle actieve mailboxen. */
   mailboxId: uuid("mailbox_id"),
+  /** LinkedIn-stappen alleen voor bedrijven in deze tiers (leeg = alle). Andere leads krijgen alleen de mails. */
+  linkedinTiers: text("linkedin_tiers").array().notNull().default([]),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -269,7 +271,7 @@ export const mailboxes = pgTable("mailboxes", {
   /** Versleuteld (AES-GCM) met AUTH_SECRET. */
   refreshTokenEnc: text("refresh_token_enc").notNull(),
   signature: text("signature"),
-  dailyLimit: integer("daily_limit").notNull().default(30),
+  dailyLimit: integer("daily_limit").notNull().default(60),
   active: boolean("active").notNull().default(true),
   lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

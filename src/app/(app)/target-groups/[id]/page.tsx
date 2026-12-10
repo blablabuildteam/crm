@@ -54,7 +54,10 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
           <form action={createCampaign} className="space-y-3">
             <input type="hidden" name="targetGroupId" value={id} />
             <Field label="Naam" name="name" defaultValue={g.name} />
-            <Field label="Max nieuwe contacten per dag" name="dailyNewContactLimit" type="number" defaultValue={10} />
+            <Field label="Max nieuwe contacten per dag" name="dailyNewContactLimit" type="number" defaultValue={25} />
+            <div className="text-sm"><span className="mb-1.5 block text-xs font-medium text-muted">LinkedIn-stappen voor</span>
+              <div className="flex gap-4">{["A", "B", "C"].map((t) => <label key={t} className="flex items-center gap-1.5"><input type="checkbox" name="linkedinTiers" value={t} defaultChecked={t === "A"} /> tier {t}</label>)}</div>
+              <span className="mt-1 block text-xs text-faint">Andere tiers krijgen alleen de mails. Geen vinkje = LinkedIn voor iedereen.</span></div>
             <label className="block text-sm"><span className="mb-1.5 block text-xs font-medium text-muted">Verstuurt vanaf</span>
               <select name="mailboxId" defaultValue="" className="w-full rounded-lg px-3 py-2">
                 <option value="">Verdelen over alle mailboxen ({boxes.length})</option>
