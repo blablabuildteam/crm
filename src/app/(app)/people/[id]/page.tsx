@@ -16,21 +16,22 @@ type ApolloData = { headline?: string; departments?: string[]; photo?: string; t
 export default async function Person({ params }: PageProps<"/people/[id]">) {
   const { id } = await params;
   const d = db();
-  const [row] = await d.select({ c: schema.contacts, co: schema.companies }).from(schema.contacts)
-    .leftJoin(schema.companies, eq(schema.contacts.companyId, schema.companies.id)).where(eq(schema.contacts.id, id));
+  const [[row], timeline, enr, convo, openTasks] = await Promise.all([d.select({ c: schema.contacts, co: schema.companies }).from(schema.contacts)
+    .leftJoin(schema.companies, eq(schema.contacts.companyId, schema.companies.id)).where(eq(schema.contacts.id, id)),
+    d.select({ ev: schema.events, cls: schema.replyClassifications }).from(schema.events)
+    .leftJoin(schema.replyClassifications, eq(schema.replyClassifications.eventId, schema.events.id))
+    .where(eq(schema.events.contactId, id)).orderBy(desc(schema.events.occurredAt)),
+  d.select({ e: schema.enrollments, v: schema.variants, camp: schema.campaigns }).from(schema.enrollments)
+    .innerJoin(schema.variants, eq(schema.enrollments.variantId, schema.variants.id))
+    .innerJoin(schema.campaigns, eq(schema.enrollments.campaignId, schema.campaigns.id)).where(eq(schema.enrollments.contactId, id)),
+  d.select().from(schema.messages).where(eq(schema.messages.contactId, id)).orderBy(schema.messages.at),
+  d.select().from(schema.tasks).where(eq(schema.tasks.contactId, id)).orderBy(desc(schema.tasks.dueAt)),
+  ]);
   if (!row) notFound();
   const { c, co } = row;
   const ad = (c.apolloData ?? {}) as ApolloData;
-  const timeline = await d.select({ ev: schema.events, cls: schema.replyClassifications }).from(schema.events)
-    .leftJoin(schema.replyClassifications, eq(schema.replyClassifications.eventId, schema.events.id))
-    .where(eq(schema.events.contactId, id)).orderBy(desc(schema.events.occurredAt));
-  const enr = await d.select({ e: schema.enrollments, v: schema.variants, camp: schema.campaigns }).from(schema.enrollments)
-    .innerJoin(schema.variants, eq(schema.enrollments.variantId, schema.variants.id))
-    .innerJoin(schema.campaigns, eq(schema.enrollments.campaignId, schema.campaigns.id)).where(eq(schema.enrollments.contactId, id));
-  const convo = await d.select().from(schema.messages).where(eq(schema.messages.contactId, id)).orderBy(schema.messages.at);
   const name = `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || c.email || "Onbekend";
   const draft = c.hookDraft;
-  const openTasks = await d.select().from(schema.tasks).where(eq(schema.tasks.contactId, id)).orderBy(desc(schema.tasks.dueAt));
 
   return (
     <>

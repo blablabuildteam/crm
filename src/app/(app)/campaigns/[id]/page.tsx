@@ -29,12 +29,16 @@ export const dynamic = "force-dynamic";
 export default async function Campaign({ params }: PageProps<"/campaigns/[id]">) {
   const { id } = await params;
   const d = db();
-  const [c] = await d.select().from(schema.campaigns).where(eq(schema.campaigns.id, id));
+  const [[c], funnel, vs] = await Promise.all([
+    d.select().from(schema.campaigns).where(eq(schema.campaigns.id, id)),
+    variantFunnel(id),
+    d.select().from(schema.variants).where(eq(schema.variants.campaignId, id)).orderBy(schema.variants.key),
+  ]);
   if (!c) notFound();
-  const [tg] = c.targetGroupId ? await d.select().from(schema.targetGroups).where(eq(schema.targetGroups.id, c.targetGroupId)) : [];
-  const funnel = await variantFunnel(id);
-  const vs = await d.select().from(schema.variants).where(eq(schema.variants.campaignId, id)).orderBy(schema.variants.key);
-  const allSteps = vs.length ? await d.select().from(schema.variantSteps).where(inArray(schema.variantSteps.variantId, vs.map((v) => v.id))) : [];
+  const [[tg], allSteps] = await Promise.all([
+    c.targetGroupId ? d.select().from(schema.targetGroups).where(eq(schema.targetGroups.id, c.targetGroupId)) : Promise.resolve([]),
+    vs.length ?  d.select().from(schema.variantSteps).where(inArray(schema.variantSteps.variantId, vs.map((v) => v.id))) : Promise.resolve([]),
+  ]);
   const stepOf = (vid: string | undefined, n: number) => allSteps.find((x) => x.variantId === vid && x.stepNo === n);
   const base = funnel[0];
   const nextKey = String.fromCharCode(65 + vs.length);

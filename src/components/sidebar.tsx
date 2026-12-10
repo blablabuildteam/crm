@@ -1,6 +1,7 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
+import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { Wordmark } from "./logo";
 
@@ -16,7 +17,7 @@ const NAV: { href: string; label: string; icon: string; group?: string }[] = [
   { href: "/settings", label: "Instellingen", icon: "M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-2.9 1.2V21a2 2 0 11-4 0v-.1A1.7 1.7 0 006 19.7l-.1.1a2 2 0 11-2.8-2.8l.1-.1A1.7 1.7 0 003 14H3a2 2 0 110-4h.1A1.7 1.7 0 004.3 6.1l-.1-.1a2 2 0 112.8-2.8l.1.1A1.7 1.7 0 0010 3.1V3a2 2 0 114 0v.1a1.7 1.7 0 002.9 1.2l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 001.2 2.9H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z", group: "Systeem" },
 ];
 
-export function Sidebar({ user, logout }: { user: string; logout: () => Promise<void> }) {
+export function Sidebar({ user, logout }: { user: ReactNode; logout: () => Promise<void> }) {
   const path = usePathname();
   const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
   return (
@@ -33,17 +34,23 @@ export function Sidebar({ user, logout }: { user: string; logout: () => Promise<
               <Link href={n.href} className={`group flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${active(n.href) ? "bg-white/[0.06] text-ink" : "text-muted hover:bg-white/[0.03] hover:text-ink"}`}>
                 <svg viewBox="0 0 24 24" className={`h-4 w-4 ${active(n.href) ? "text-accent" : "text-faint group-hover:text-muted"}`} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d={n.icon} /></svg>
                 {n.label}
-                {active(n.href) && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent" />}
+                <NavDot active={active(n.href)} />
               </Link>
             </div>
           );
         })}
       </nav>
       <div className="flex items-center gap-2 rounded-xl border border-line bg-panel2/60 p-2.5">
-        <div className="grid h-8 w-8 place-items-center rounded-full bg-white/10 text-xs font-semibold uppercase">{user.slice(0, 2)}</div>
-        <div className="min-w-0 flex-1 truncate text-xs text-muted">{user}</div>
+        {user}
         <form action={logout}><button className="rounded-md px-2 py-1 text-xs text-faint hover:bg-white/5 hover:text-ink" title="Uitloggen">Uit</button></form>
       </div>
     </aside>
   );
+}
+
+/** Puntje rechts: vast bij de actieve pagina, pulserend zodra je klikt (direct feedback). */
+function NavDot({ active }: { active: boolean }) {
+  const { pending } = useLinkStatus();
+  if (pending) return <span className="ml-auto h-1.5 w-1.5 animate-ping rounded-full bg-accent" />;
+  return active ? <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent" /> : null;
 }

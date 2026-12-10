@@ -16,27 +16,26 @@ const EVENT_LABEL: Record<string, [string, string]> = {
 
 export default async function Dashboard() {
   const d = db();
-  const user = (await readSession((await cookies()).get(SESSION_COOKIE)?.value))?.u ?? "";
   const n = (q: ReturnType<typeof sql>) => sql<number>`(${q})::int`;
-  const [k] = await d.select({
-    companies: n(sql`select count(*) from companies`),
-    people: n(sql`select count(*) from contacts`),
-    verified: n(sql`select count(*) from contacts where email_status = 'verified'`),
-    hooked: n(sql`select count(*) from contacts where hook is not null`),
-    drafts: n(sql`select count(*) from contacts where hook_draft is not null and hook is null`),
-    contacted: n(sql`select count(distinct contact_id) from events where type='sent'`),
-    replied: n(sql`select count(distinct contact_id) from events where type='replied'`),
-    positive: n(sql`select count(distinct contact_id) from events where type='positive_reply'`),
-    meetings: n(sql`select count(distinct contact_id) from events where type='meeting_booked'`),
-    bounced: n(sql`select count(distinct contact_id) from events where type='bounced'`),
-    meetings7: n(sql`select count(distinct contact_id) from events where type='meeting_booked' and occurred_at > now() - interval '7 days'`),
-    positive7: n(sql`select count(distinct contact_id) from events where type='positive_reply' and occurred_at > now() - interval '7 days'`),
-  }).from(sql`(select 1) x`);
-
-  const stages = await d.select({ stage: schema.companies.stage, n: sql<number>`count(*)::int` }).from(schema.companies).groupBy(schema.companies.stage);
-  const stageCount = Object.fromEntries(stages.map((s) => [s.stage, s.n]));
-
-  const variants = (await d.execute(sql`
+  // Alles tegelijk ophalen: één rondje naar de database in plaats van zeven na elkaar
+  const [session, [k], stages, variantRows, hot, feed, [todo]] = await Promise.all([
+    cookies().then((c) => readSession(c.get(SESSION_COOKIE)?.value)),
+    d.select({
+      companies: n(sql`select count(*) from companies`),
+      people: n(sql`select count(*) from contacts`),
+      verified: n(sql`select count(*) from contacts where email_status = 'verified'`),
+      hooked: n(sql`select count(*) from contacts where hook is not null`),
+      drafts: n(sql`select count(*) from contacts where hook_draft is not null and hook is null`),
+      contacted: n(sql`select count(distinct contact_id) from events where type='sent'`),
+      replied: n(sql`select count(distinct contact_id) from events where type='replied'`),
+      positive: n(sql`select count(distinct contact_id) from events where type='positive_reply'`),
+      meetings: n(sql`select count(distinct contact_id) from events where type='meeting_booked'`),
+      bounced: n(sql`select count(distinct contact_id) from events where type='bounced'`),
+      meetings7: n(sql`select count(distinct contact_id) from events where type='meeting_booked' and occurred_at > now() - interval '7 days'`),
+      positive7: n(sql`select count(distinct contact_id) from events where type='positive_reply' and occurred_at > now() - interval '7 days'`),
+    }).from(sql`(select 1) x`),
+    d.select({ stage: schema.companies.stage, n: sql<number>`count(*)::int` }).from(schema.companies).groupBy(schema.companies.stage),
+    d.execute(sql`
     select v.id, v.key, v.name, v.format, c.name as campaign, c.id as campaign_id,
       count(distinct e.id)::int as enrolled,
       count(distinct case when ev.type='positive_reply' then e.id end)::int as positive,
@@ -44,27 +43,28 @@ export default async function Dashboard() {
     from variants v join campaigns c on c.id = v.campaign_id
     left join enrollments e on e.variant_id = v.id
     left join events ev on ev.contact_id = e.contact_id and ev.occurred_at >= e.enrolled_at
-    where c.status = 'active' group by v.id, c.id order by (count(distinct case when ev.type='positive_reply' then e.id end)::float / greatest(count(distinct e.id),1)) desc limit 6`)).rows as { id: string; key: string; name: string; format: string; campaign: string; campaign_id: string; enrolled: number; positive: number; replied: number }[];
+    where c.status = 'active' group by v.id, c.id order by (count(distinct case when ev.type='positive_reply' then e.id end)::float / greatest(count(distinct e.id),1)) desc limit 6`),
+    d.select({ c: schema.contacts, co: schema.companies }).from(schema.contacts)
+      .leftJoin(schema.companies, eq(schema.contacts.companyId, schema.companies.id))
+      .where(sql`${schema.contacts.stage} in ('positive','vibe_check','engaged')`).orderBy(desc(schema.contacts.updatedAt)).limit(6),
+    d.select({ ev: schema.events, c: schema.contacts, co: schema.companies }).from(schema.events)
+      .leftJoin(schema.contacts, eq(schema.events.contactId, schema.contacts.id))
+      .leftJoin(schema.companies, eq(schema.events.companyId, schema.companies.id))
+      .where(sql`${schema.events.type} in ('replied','positive_reply','meeting_booked','clicked','unsubscribed','bounced','note','scan_completed','linkedin_reply','linkedin_connected')`)
+      .orderBy(desc(schema.events.occurredAt)).limit(12),
+    d.select({
+      open: sql<number>`(select count(*)::int from tasks where status = 'open' and due_at <= now() + interval '1 day')`,
+      scans7: sql<number>`(select count(*)::int from events where type = 'scan_completed' and occurred_at > now() - interval '7 days')`,
+      tierA: sql<number>`(select count(*)::int from companies where tier = 'A' and stage = 'sourced')`,
+    }).from(sql`(select 1) x`),
+  ]);
+  const user = session?.u ?? "";
+  const stageCount = Object.fromEntries(stages.map((s) => [s.stage, s.n]));
+  const variants = variantRows.rows as { id: string; key: string; name: string; format: string; campaign: string; campaign_id: string; enrolled: number; positive: number; replied: number }[];
   const maxRate = Math.max(0.0001, ...variants.map((v) => (v.enrolled ? v.positive / v.enrolled : 0)));
-
-  const hot = await d.select({ c: schema.contacts, co: schema.companies }).from(schema.contacts)
-    .leftJoin(schema.companies, eq(schema.contacts.companyId, schema.companies.id))
-    .where(sql`${schema.contacts.stage} in ('positive','vibe_check','engaged')`).orderBy(desc(schema.contacts.updatedAt)).limit(6);
-
-  const feed = await d.select({ ev: schema.events, c: schema.contacts, co: schema.companies }).from(schema.events)
-    .leftJoin(schema.contacts, eq(schema.events.contactId, schema.contacts.id))
-    .leftJoin(schema.companies, eq(schema.events.companyId, schema.companies.id))
-    .where(sql`${schema.events.type} in ('replied','positive_reply','meeting_booked','clicked','unsubscribed','bounced','note','scan_completed','linkedin_reply','linkedin_connected')`)
-    .orderBy(desc(schema.events.occurredAt)).limit(12);
-
   const hour = Number(new Intl.DateTimeFormat("nl-NL", { hour: "numeric", timeZone: "Europe/Amsterdam" }).format(new Date()));
   const greet = hour < 12 ? "Goedemorgen" : hour < 18 ? "Goedemiddag" : "Goedenavond";
   const bounceRate = k.contacted ? k.bounced / k.contacted : 0;
-  const [todo] = await d.select({
-    open: sql<number>`(select count(*)::int from tasks where status = 'open' and due_at <= now() + interval '1 day')`,
-    scans7: sql<number>`(select count(*)::int from events where type = 'scan_completed' and occurred_at > now() - interval '7 days')`,
-    tierA: sql<number>`(select count(*)::int from companies where tier = 'A' and stage = 'sourced')`,
-  }).from(sql`(select 1) x`);
 
   return (
     <>

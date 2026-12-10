@@ -16,11 +16,13 @@ type Enrichment = { description?: string; keywords?: string[]; tech?: string[]; 
 export default async function Company({ params }: PageProps<"/companies/[id]">) {
   const { id } = await params;
   const d = db();
-  const [co] = await d.select().from(schema.companies).where(eq(schema.companies.id, id));
+  const [[co], people, groups] = await Promise.all([
+    d.select().from(schema.companies).where(eq(schema.companies.id, id)),
+    d.select().from(schema.contacts).where(eq(schema.contacts.companyId, id)),
+    d.select({ g: schema.targetGroups }).from(schema.targetGroupMembers)
+      .innerJoin(schema.targetGroups, eq(schema.targetGroups.id, schema.targetGroupMembers.targetGroupId)).where(eq(schema.targetGroupMembers.companyId, id)),
+  ]);
   if (!co) notFound();
-  const people = await d.select().from(schema.contacts).where(eq(schema.contacts.companyId, id));
-  const groups = await d.select({ g: schema.targetGroups }).from(schema.targetGroupMembers)
-    .innerJoin(schema.targetGroups, eq(schema.targetGroups.id, schema.targetGroupMembers.targetGroupId)).where(eq(schema.targetGroupMembers.companyId, id));
   const e = (co.enrichment ?? {}) as Enrichment;
   const r = co.aiResearch as (Research & { at?: string }) | null;
 

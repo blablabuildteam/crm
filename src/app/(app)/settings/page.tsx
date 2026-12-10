@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { desc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import * as apollo from "@/lib/apollo";
@@ -61,12 +62,34 @@ async function safe<T>(fn: () => Promise<T>): Promise<T | string> {
   try { return await fn(); } catch (e) { return e instanceof Error ? e.message : String(e); }
 }
 
+async function ApolloTables() {
+  const [seqs, accounts, fields] = await Promise.all([safe(apollo.listSequences), safe(apollo.listEmailAccounts), safe(apollo.listCustomFields)]);
+  return (
+    <div className="grid gap-6 md:grid-cols-3">
+      <Card title="Apollo sequences (→ variant)">
+        {typeof seqs === "string" ? <p className="text-sm text-bad">{seqs}</p> :
+          <Table head={["Naam", "ID"]} rows={seqs.map((s) => [s.name, <code key="i" className="text-xs">{s.id}</code>])} />}
+      </Card>
+      <Card title="Afzender-mailboxen (→ APOLLO_EMAIL_ACCOUNT_ID)">
+        {typeof accounts === "string" ? <p className="text-sm text-bad">{accounts}</p> :
+          <Table head={["E-mail", "ID"]} rows={accounts.map((a) => [a.email, <code key="i" className="text-xs">{a.id}</code>])} />}
+      </Card>
+      <Card title="Custom fields (vibe_hook → APOLLO_HOOK_FIELD_ID)">
+        {typeof fields === "string" ? <p className="text-sm text-bad">{fields}</p> :
+          <Table head={["Naam", "ID"]} rows={fields.map((f) => [f.name, <code key="i" className="text-xs">{f.id}</code>])} />}
+      </Card>
+    </div>
+  );
+}
+
 export default async function Settings({ searchParams }: PageProps<"/settings">) {
   const sp = await searchParams;
-  const mbs = await db().select().from(schema.mailboxes).orderBy(schema.mailboxes.createdAt);
-  const sentToday = Object.fromEntries((await sentTodayByMailbox()).map((r) => [r.mailboxId, r.n]));
-  const [seqs, accounts, fields] = await Promise.all([safe(apollo.listSequences), safe(apollo.listEmailAccounts), safe(apollo.listCustomFields)]);
-  const supp = await db().select().from(schema.suppressions).orderBy(desc(schema.suppressions.createdAt)).limit(100);
+  const [mbs, sent, supp] = await Promise.all([
+    db().select().from(schema.mailboxes).orderBy(schema.mailboxes.createdAt),
+    sentTodayByMailbox(),
+    db().select().from(schema.suppressions).orderBy(desc(schema.suppressions.createdAt)).limit(100),
+  ]);
+  const sentToday = Object.fromEntries(sent.map((r) => [r.mailboxId, r.n]));
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Instellingen</h1>
@@ -101,20 +124,10 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
               <ol className="space-y-1.5 text-sm text-muted">{items.map((t, i) => <li key={i} className="flex gap-2"><span className="text-faint">{i + 1}.</span><span>{t}</span></li>)}</ol></div>))}</div>
         </Card>
       </div>
-      <div className="grid gap-6 md:grid-cols-3">
-        <Card title="Apollo sequences (→ variant)">
-          {typeof seqs === "string" ? <p className="text-sm text-bad">{seqs}</p> :
-            <Table head={["Naam", "ID"]} rows={seqs.map((s) => [s.name, <code key="i" className="text-xs">{s.id}</code>])} />}
-        </Card>
-        <Card title="Afzender-mailboxen (→ APOLLO_EMAIL_ACCOUNT_ID)">
-          {typeof accounts === "string" ? <p className="text-sm text-bad">{accounts}</p> :
-            <Table head={["E-mail", "ID"]} rows={accounts.map((a) => [a.email, <code key="i" className="text-xs">{a.id}</code>])} />}
-        </Card>
-        <Card title="Custom fields (vibe_hook → APOLLO_HOOK_FIELD_ID)">
-          {typeof fields === "string" ? <p className="text-sm text-bad">{fields}</p> :
-            <Table head={["Naam", "ID"]} rows={fields.map((f) => [f.name, <code key="i" className="text-xs">{f.id}</code>])} />}
-        </Card>
-      </div>
+      {/* Apollo-tabellen laden apart: de rest van de pagina wacht niet op Apollo */}
+      <Suspense fallback={<div className="grid gap-6 md:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="h-40 animate-pulse rounded-2xl border border-line bg-panel" />)}</div>}>
+        <ApolloTables />
+      </Suspense>
       <Card title="Suppressielijst (nooit mailen)">
         <form action={addSuppression} className="mb-4 flex items-end gap-2"><div className="flex-1"><Field label="E-mail of domein (bv. klanten, partners, concurrenten)" name="value" /></div><Button>Toevoegen</Button></form>
         <Table head={["E-mail", "Domein", "Reden", "Sinds"]} rows={supp.map((s) => [s.email ?? "–", s.domain ?? "–", s.reason, s.createdAt.toLocaleDateString("nl-NL")])} />

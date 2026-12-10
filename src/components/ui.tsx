@@ -40,13 +40,7 @@ export const Table = ({ head, rows, empty = "Nog niets hier." }: { head: ReactNo
 export const A = ({ href, children, className = "" }: { href: string; children: ReactNode; className?: string }) =>
   <Link href={href} className={`font-medium text-ink decoration-accent/60 underline-offset-4 hover:underline ${className}`}>{children}</Link>;
 
-export const Button = ({ children, variant = "primary", name, value }: { children: ReactNode; variant?: "primary" | "ghost" | "vibe"; name?: string; value?: string }) => (
-  <button type="submit" name={name} value={value} className={{
-    primary: "rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-bg transition hover:bg-white",
-    ghost: "rounded-lg border border-line bg-white/[0.02] px-3.5 py-2 text-sm text-ink transition hover:bg-white/[0.06]",
-    vibe: "vibe-bg rounded-lg px-3.5 py-2 text-sm font-semibold text-white shadow-[0_8px_30px_-10px_rgba(192,38,211,.7)] transition hover:brightness-110",
-  }[variant]}>{children}</button>
-);
+export { Button } from "./submit-button";
 
 export const Field = ({ label, name, textarea, placeholder, defaultValue, type = "text", hint, rows = 4, mono }: { label: string; name: string; textarea?: boolean; placeholder?: string; defaultValue?: string | number | null; type?: string; hint?: ReactNode; rows?: number; mono?: boolean }) => (
   <label className="block text-sm">
