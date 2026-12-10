@@ -28,7 +28,7 @@ Apollo (zoeken + verrijken) ──► Doelgroep ──► Campagne ──► Var
 
 1. `npm ci`
 2. Neon Postgres koppelen (Vercel → Storage → Neon) → `DATABASE_URL`
-3. `npm run db:migrate`
+3. Migraties draaien automatisch bij elke Vercel-build (`vercel-build`); lokaal: `npm run db:migrate`
 4. In Apollo:
    - Custom contact field **vibe_opener** aanmaken (tekst).
    - Per variant een sequence aanmaken; gebruik `{{vibe_opener}}` in stap 1 met een fallback-zin.

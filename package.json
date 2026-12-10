@@ -8,8 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
-    "typecheck": "next typegen && tsc --noEmit"
+    "db:migrate": "node scripts/migrate.mjs",
+    "typecheck": "next typegen && tsc --noEmit",
+    "vercel-build": "node scripts/migrate.mjs && next build"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.19.0",
