@@ -19,6 +19,7 @@ export const eventTypeEnum = pgEnum("event_type", [
   "unsubscribed", "spam_complaint", "positive_reply", "negative_reply",
   "ooo", "meeting_booked", "note", "stage_change",
   "linkedin_visit", "linkedin_request", "linkedin_connected", "linkedin_message", "linkedin_reply", "scan_completed",
+  "vibe_check_report",
 ]);
 
 export type MailCheck = {
@@ -27,6 +28,13 @@ export type MailCheck = {
   issues: string[]; verdict: "ok" | "zwak" | "spoofbaar" | "onbekend";
   /** Zin voor {{mail_finding}}, alleen als er iets mis is. */
   finding: string | null; checkedAt: string;
+};
+
+/** Uitkomst van een betaalde Vibe Check uit Securitycheck (de interne scanner met de scankit-MCP). */
+export type VibeCheck = {
+  runId: string; level: number | null; grade: string | null; headline: string | null;
+  counts: Partial<Record<"critical" | "high" | "medium" | "low" | "info", number>>;
+  reportUrl: string | null; finishedAt: string;
 };
 
 export type ScanResult = {
@@ -68,6 +76,9 @@ export const companies = pgTable("companies", {
   /** Uitkomst van de zelfscan (via MCP-webhook). */
   scan: jsonb("scan").$type<ScanResult>(),
   scanAt: timestamp("scan_at", { withTimezone: true }),
+  /** Laatste betaalde Vibe Check (Securitycheck), los van de gratis zelfscan hierboven. */
+  vibeCheck: jsonb("vibe_check").$type<VibeCheck>(),
+  vibeCheckAt: timestamp("vibe_check_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [

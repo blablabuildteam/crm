@@ -8,6 +8,10 @@ import type { Research } from "@/lib/ai";
 import { saveCompanyFields, researchCompanyAction, refreshSignalsAction, saveCompanySegment } from "../../actions";
 import { TIER_INFO, AUTO_PREFIXES } from "@/lib/signals";
 import { ROLE_LABEL } from "@/lib/roles";
+import { SECURITYCHECK_URL } from "@/lib/services/vibecheck";
+
+const SIGNED = ["vibe_check", "proposal", "won"];
+const SEV: [string, string, "bad" | "warn" | "neutral"][] = [["critical", "kritiek", "bad"], ["high", "hoog", "bad"], ["medium", "middel", "warn"], ["low", "laag", "neutral"], ["info", "info", "neutral"]];
 
 export const dynamic = "force-dynamic";
 
@@ -96,6 +100,23 @@ export default async function Company({ params }: PageProps<"/companies/[id]">) 
               </div>)}
           </Card>
 
+          <Card title="🛡️ Vibe Check" right={co.vibeCheckAt ? <span className="text-xs text-faint">{co.vibeCheckAt.toLocaleString("nl-NL", { dateStyle: "medium" })}</span> : null}>
+            <div className="space-y-3 text-sm">
+              {co.vibeCheck && (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-3">{co.vibeCheck.grade && <div className="text-3xl font-semibold">{co.vibeCheck.grade}</div>}<p className="flex-1 text-muted">{co.vibeCheck.headline}</p></div>
+                  <div className="flex flex-wrap gap-1.5">{SEV.filter(([k]) => co.vibeCheck!.counts[k as keyof typeof co.vibeCheck.counts]).map(([k, label, tone]) =>
+                    <Pill key={k} tone={tone}>{co.vibeCheck!.counts[k as keyof typeof co.vibeCheck.counts]} {label}</Pill>)}</div>
+                  {co.vibeCheck.reportUrl && <a href={co.vibeCheck.reportUrl} target="_blank" className="text-xs text-violet-300 hover:underline">Rapport in Securitycheck ↗</a>}
+                </div>)}
+              {SIGNED.includes(co.stage) ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <a href={SECURITYCHECK_URL} target="_blank" className="rounded-lg bg-white/[0.06] px-3 py-1.5 text-xs font-medium hover:bg-white/[0.1]">{co.vibeCheck ? "Hertest starten" : "Scan starten"} in Securitycheck ↗</a>
+                  <span className="text-xs text-faint">Domein: {co.domain ?? "–"} · alleen met getekende opdracht en toestemming van de klant</span>
+                </div>
+              ) : <p className="text-xs text-faint">Scannen kan pas na een getekende opdracht (voorwaarden: geen test, ook geen &quot;even snel kijken&quot;). Zet het bedrijf op fase Vibe check zodra er getekend is.</p>}
+            </div>
+          </Card>
           {co.scan && (
             <Card title="🔎 Zelfscan" right={<span className="text-xs text-faint">{co.scanAt?.toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" })}</span>}>
               <div className="space-y-2 text-sm">
