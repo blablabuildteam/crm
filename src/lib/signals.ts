@@ -10,12 +10,28 @@ export const STACKS: Record<string, RegExp> = {
   stripe: /stripe/i, aws: /amazon web services|aws/i, flutterflow: /flutterflow/i, retool: /retool/i,
 };
 const APP_STACKS = ["vercel", "nextjs", "supabase", "firebase", "netlify", "bubble", "lovable", "replit", "flutterflow", "retool", "render", "railway", "heroku", "auth0"];
-export const AUTO_PREFIXES = ["stack:", "mail:", "trigger:", "size:", "scan:", "funding:"];
+export const AUTO_PREFIXES = ["stack:", "mail:", "trigger:", "size:", "scan:", "funding:", "sector:"];
+/** Sector uit Apollo-keywords + industry: zo zie je per bedrijf welk sectorbericht past, ongeacht via welke groep het binnenkwam. */
+export const SECTORS: Record<string, RegExp> = {
+  ai: /artificial intelligence|machine learning|generative ai|\bllm\b|^ai$/i,
+  fintech: /fintech|payments|insurtech|financial services|banking|insurance/i,
+  health: /health|medical|zorg/i,
+  edtech: /edtech|e-learning|education/i,
+  hr: /hr tech|recruit|human resources|staffing|hr software/i,
+  legal: /legal/i,
+  proptech: /proptech|real estate/i,
+  marketplace: /marketplace/i,
+  ecommerce: /e-?commerce|retail/i,
+  bureau: /digital agency|web development|app development|web design|software development agency/i,
+  saas: /\bsaas\b|software as a service/i,
+};
 
 export function autoLabels(co: Company): string[] {
   const e = (co.enrichment ?? {}) as Enrichment;
   const out = new Set<string>();
   for (const t of e.tech ?? []) for (const [k, re] of Object.entries(STACKS)) if (re.test(t)) out.add(`stack:${k}`);
+  const words = [...(e.keywords ?? []), co.industry ?? ""].filter(Boolean);
+  for (const [k, re] of Object.entries(SECTORS)) if (words.some((w) => re.test(w))) out.add(`sector:${k}`);
   if (co.mailCheck && co.mailCheck.verdict !== "onbekend") out.add(`mail:${co.mailCheck.verdict}`);
   if (co.triggerType) out.add(`trigger:${co.triggerType}`);
   if (e.lastFundingDate && Date.now() - new Date(e.lastFundingDate).getTime() < 365 * 864e5) out.add("funding:recent");

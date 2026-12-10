@@ -129,6 +129,8 @@ export const targetGroups = pgTable("target_groups", {
   apolloFilters: jsonb("apollo_filters").$type<Record<string, unknown>>(),
   /** Pijnpunten / invalshoek voor deze groep; gaat mee in de personalisatieprompt. */
   angle: text("angle"),
+  /** Elk bedrijf uit deze groep krijgt het label groep:<label> (zie presets). */
+  label: text("label"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

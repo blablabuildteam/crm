@@ -19,7 +19,8 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
   const companyFilters = { ...filters };
   delete (companyFilters as Record<string, unknown>).people;
 
-  let companyCount = 0, contactCount = 0;
+  let companyCount = 0, contactCount = 0, revealed = 0;
+  const groupLabel = group.label ? `groep:${group.label}` : null;
   for (let page = 1; page <= (opts.pages ?? 1); page++) {
     const { organizations } = await apollo.searchCompanies(companyFilters, page, opts.perPage ?? 25);
     if (!organizations.length) break;
@@ -50,6 +51,7 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
       idByOrg.set(o.id, row.id);
       idByName.set(o.name.trim().toLowerCase(), row.id);
       await d.insert(targetGroupMembers).values({ targetGroupId, companyId: row.id }).onConflictDoNothing();
+      if (groupLabel) await d.update(companies).set({ labels: sql`array(select distinct unnest(${companies.labels} || array[${groupLabel}]::text[]) order by 1)` }).where(eq(companies.id, row.id));
       companyCount++;
     }
 
@@ -69,6 +71,7 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
     for (const p of found) { const k = orgKey(p); if (k) perCompany.set(k, [...(perCompany.get(k) ?? []), p]); }
     const chosen = [...perCompany.values()].flatMap((list) => pickDecisionMakers(list));
     const enriched = opts.reveal === false ? chosen : await apollo.enrichPeople(chosen.map((p) => p.id));
+    if (opts.reveal !== false) revealed += enriched.filter((p) => p.email).length;
     const chosenCompany = new Map(chosen.map((p) => [p.id, orgKey(p)]));
     for (const p of enriched) {
       // api_search geeft geen organization_id terug (alleen de naam); bulk_match wel.
@@ -94,5 +97,5 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
       contactCount++;
     }
   }
-  return { companyCount, contactCount };
+  return { companyCount, contactCount, revealed };
 }

@@ -42,8 +42,10 @@ export async function createTargetGroup(f: FormData) {
 
 export async function runSourcing(f: FormData) {
   const id = str(f, "targetGroupId")!;
-  await sourceTargetGroup(id, { pages: Number(str(f, "pages") ?? 1), reveal: str(f, "reveal") === "on" });
+  const pages = Math.min(10, Math.max(1, Number(str(f, "pages") ?? 1)));
+  const r = await sourceTargetGroup(id, { pages, reveal: str(f, "reveal") === "on" });
   revalidatePath(`/target-groups/${id}`);
+  redirect(`/target-groups/${id}?bedrijven=${r.companyCount}&contacten=${r.contactCount}&credits=${r.revealed}`);
 }
 
 export async function createCampaign(f: FormData) {
@@ -268,7 +270,7 @@ export async function createTargetGroupFromPreset(f: FormData) {
   const p = PRESETS[str(f, "preset")!];
   if (!p) throw new Error("Onbekend recept");
   const [g] = await db().insert(schema.targetGroups).values({
-    name: p.name, description: p.why, angle: `${ANGLES[p.angle]?.name}: ${ANGLES[p.angle]?.pain}`, apolloFilters: p.filters(),
+    name: p.name, description: p.why, label: p.label, angle: `${ANGLES[p.angle]?.name}: ${ANGLES[p.angle]?.pain}`, apolloFilters: p.filters(),
   }).returning();
   redirect(`/target-groups/${g.id}`);
 }

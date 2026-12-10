@@ -3,25 +3,34 @@ import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
 import { Card, Table, A, Button, Field, StageBadge, Pill, Stat } from "@/components/ui";
 import { TIER_INFO } from "@/lib/signals";
+import { CREDITS_PER_COMPANY, COMPANIES_PER_PAGE } from "@/lib/presets";
 import { runSourcing, createCampaign, refreshSignalsAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
+// Sourcen van meerdere pagina's kan even duren (Apollo + DNS-checks).
+export const maxDuration = 300;
 
-export default async function TargetGroup({ params }: PageProps<"/target-groups/[id]">) {
-  const { id } = await params;
+export default async function TargetGroup({ params, searchParams }: PageProps<"/target-groups/[id]">) {
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
   const d = db();
-  const [g] = await d.select().from(schema.targetGroups).where(eq(schema.targetGroups.id, id));
-  if (!g) notFound();
-  const rows = await d.select({
+  const [[g], [{ month }], rows] = await Promise.all([
+    d.select().from(schema.targetGroups).where(eq(schema.targetGroups.id, id)),
+    d.select({ month: sql<number>`count(*)::int` }).from(schema.contacts).where(sql`${schema.contacts.email} is not null and ${schema.contacts.createdAt} >= date_trunc('month', now())`),
+    d.select({
     co: schema.companies,
     contacts: sql<number>`(select count(*)::int from contacts c where c.company_id = ${schema.companies.id})`,
     verified: sql<number>`(select count(*)::int from contacts c where c.company_id = ${schema.companies.id} and c.email_status = 'verified')`,
   }).from(schema.targetGroupMembers).innerJoin(schema.companies, eq(schema.targetGroupMembers.companyId, schema.companies.id))
-    .where(eq(schema.targetGroupMembers.targetGroupId, id)).limit(500);
+    .where(eq(schema.targetGroupMembers.targetGroupId, id)).limit(500),
+  ]);
+  if (!g) notFound();
+  const done = typeof sp.bedrijven === "string";
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{g.name}</h1>
       {g.angle && <p className="text-sm text-muted">{g.angle}</p>}
+      {g.label && <p className="text-xs text-faint">Bedrijven uit deze groep krijgen het label <A href={`/companies?label=${encodeURIComponent(`groep:${g.label}`)}`}>groep:{g.label}</A>, plus automatisch sector-, stack- en mail-labels.</p>}
+      {done && <div className="rounded-xl border border-line bg-panel px-4 py-3 text-sm">✓ Gesourcet: <b>{String(sp.bedrijven)}</b> bedrijven, <b>{String(sp.contacten)}</b> beslissers, <b>{String(sp.credits)}</b> e-mailadressen onthuld (≈ credits). Volgende stap: campagne aanmaken hieronder.</div>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         {["A", "B", "C"].map((t) => <Stat key={t} label={TIER_INFO[t].name} value={rows.filter((r) => r.co.tier === t).length} sub={TIER_INFO[t].offer.split(".")[0]} />)}
         <Stat label="Domein spoofbaar" value={rows.filter((r) => r.co.mailCheck?.verdict === "spoofbaar").length} sub="{{mail_finding}} beschikbaar" />
@@ -31,8 +40,12 @@ export default async function TargetGroup({ params }: PageProps<"/target-groups/
         <Card title="Sourcen uit Apollo">
           <form action={runSourcing} className="space-y-3">
             <input type="hidden" name="targetGroupId" value={id} />
-            <Field label="Aantal pagina's (25 bedrijven per pagina)" name="pages" type="number" defaultValue={1} />
+            <Field label={`Aantal pagina's (${COMPANIES_PER_PAGE} bedrijven per pagina, max 10)`} name="pages" type="number" defaultValue={1} />
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="reveal" defaultChecked /> E-mailadressen onthullen (kost Apollo-credits)</label>
+            <div className="rounded-lg border border-line px-3 py-2 text-xs text-muted">
+              <div><b className="text-ink">Kosten:</b> per pagina ≈ {COMPANIES_PER_PAGE * CREDITS_PER_COMPANY} e-mail-credits (max. founder + CTO per bedrijf, alleen gevonden adressen tellen). Namen en titels zoeken is gratis.</div>
+              <div className="mt-1">Deze maand via het CRM onthuld: <b className="text-ink">{month}</b> e-mailadressen. Je exacte saldo staat in Apollo onder Settings → Plans & Credits.</div>
+            </div>
             <Button>Sourcen</Button>
           </form>
         </Card>

@@ -1,0 +1,1 @@
+ALTER TABLE "target_groups" ADD COLUMN "label" text;
