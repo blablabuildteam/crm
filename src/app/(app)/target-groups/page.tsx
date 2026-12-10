@@ -34,7 +34,7 @@ export default async function TargetGroups() {
             <div className="mt-2 text-xs text-faint">Angle: {ANGLES[p.angle]?.name}</div>
             <div className="mt-3"><Button variant="ghost">Maak doelgroep</Button></div>
           </form>))}</div>
-        <p className="mt-3 text-xs text-faint">Check de filters één keer in Apollo (vooral technologie-, vacature- en fundingfilters) en pas de JSON op de doelgroep aan als Apollo ze anders noemt.</p>
+        <p className="mt-3 text-xs text-faint">Volgorde: sweet spot → stack + vacatures → gevoelige data → moderne stack breed. Bureaus is een apart spoor (partners, ander bericht). Begin met 1 pagina per recept: e-mails onthullen kost Apollo-credits.</p>
       </Card>
       <Card title="Nieuwe doelgroep (eigen filters)">
         <form action={createTargetGroup} className="grid gap-3 md:grid-cols-2">
