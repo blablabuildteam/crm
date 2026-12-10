@@ -1,5 +1,7 @@
 import { Card, PageHeader, Pill } from "@/components/ui";
-import { FORMATS, RULES, OFFER } from "@/lib/playbook";
+import { FORMATS, RULES, OFFER, OUTREACH_GUARDRAILS } from "@/lib/playbook";
+import { ANGLES, OFFERS } from "@/lib/angles";
+import { TIER_INFO } from "@/lib/signals";
 import { WRITING_RULES } from "@/lib/ai";
 
 const STEPS = [
@@ -73,9 +75,42 @@ export default function Playbook() {
         </Card>
       </div>
 
+      <Card title="Angles: welke pijn spreken we aan (één per variant)">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{Object.entries(ANGLES).map(([k, a]) => (
+          <div key={k} className="rounded-xl border border-line p-4 text-sm">
+            <div className="font-medium">{a.name}</div>
+            <p className="mt-1 text-muted">{a.pain}</p>
+            <div className="mt-2 text-xs text-faint">Voor: {a.who} · Signaal: {a.trigger}</div>
+            <p className="mt-2 rounded-lg bg-white/[0.03] p-2 text-xs italic text-muted">&ldquo;{a.example}&rdquo;</p>
+          </div>))}</div>
+      </Card>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card title="Tier bepaalt de moeite (en het aanbod)">
+          <ul className="space-y-2 text-sm">{Object.entries(TIER_INFO).map(([k, t]) => <li key={k}><b>{t.name}</b> <span className="text-muted">– {t.offer}</span></li>)}</ul>
+          <p className="mt-3 text-xs text-faint">Score uit publieke signalen: omvang 10–200 fte, moderne app-stack, trigger, funding &lt; 12 mnd, spoofbaar domein, zelfscan gedaan. Handmatig overschrijven kan per bedrijf.</p>
+          <div className="mt-4 space-y-1 text-sm">{Object.entries(OFFERS).map(([k, o]) => <div key={k}><b>{o.name}:</b> <span className="text-muted">{o.how}</span></div>)}</div>
+        </Card>
+        <Card title="Ritme: mail + LinkedIn">
+          <ol className="space-y-1.5 text-sm text-muted">
+            <li><b className="text-ink">Dag 0</b> · LinkedIn: profiel bekijken + volgen (je naam wordt bekend)</li>
+            <li><b className="text-ink">Dag 1</b> · Mail 1: hook + één vraag, geen link</li>
+            <li><b className="text-ink">Dag 3</b> · LinkedIn: connectieverzoek (zonder of met één zin)</li>
+            <li><b className="text-ink">Dag 6</b> · Mail 2 (zelfde gesprek): één nieuw ding, bv. bewijs of {"{{scan_link}}"}</li>
+            <li><b className="text-ink">Dag 8</b> · LinkedIn-DM als geconnect: andere angle, of spraakbericht</li>
+            <li><b className="text-ink">Dag 12</b> · Mail 3: makkelijke uitweg (&ldquo;speelt niet? dan laat ik je met rust&rdquo;)</li>
+          </ol>
+          <p className="mt-3 text-xs text-faint">LinkedIn doen we half-handmatig via Vandaag (tekst klaar, jij klikt): automatiseringstools schenden de regels van LinkedIn en riskeren je profiel. Een reply op welk kanaal ook, of een zelfscan, stopt de reeks.</p>
+        </Card>
+      </div>
+
+      <Card title="Grenzen: wat we in koude outreach wel en niet doen">
+        <ul className="space-y-1.5 text-sm text-muted">{OUTREACH_GUARDRAILS.map((g) => <li key={g}>· {g}</li>)}</ul>
+      </Card>
+
       <Card title="Bezorging & spelregels">
         <div className="grid gap-4 text-sm text-muted md:grid-cols-3">
-          <div><b className="text-ink">Aparte verzenddomeinen</b>, nooit het hoofddomein. SPF, DKIM, DMARC. 2–3 weken opwarmen, max 30–50 koude mails per mailbox per dag.</div>
+          <div><b className="text-ink">Eerst je eigen DNS op orde</b>: SPF met Google Workspace, DKIM aan, DMARC. Wie security verkoopt en zelf spoofbaar is, valt door de mand. Max 20–30 koude mails per adres per dag.</div>
           <div><b className="text-ink">Platte tekst</b>, geen afbeeldingen, 0 links in mail 1, open tracking liever uit. Altijd een makkelijke uitweg (&ldquo;zeg het als het niet relevant is&rdquo;).</div>
           <div><b className="text-ink">AVG/Telecomwet:</b> persoonlijke zakelijke adressen zijn streng gereguleerd in NL. Grondslag vastleggen, suppressielijst heilig, één keer juridisch laten checken.</div>
         </div>

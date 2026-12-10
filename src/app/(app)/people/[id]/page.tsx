@@ -4,7 +4,9 @@ import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
 import { Card, Table, Button, StageBadge, PageHeader, Avatar, KV, Pill, ago, STAGE_LABEL } from "@/components/ui";
 import { FORMATS } from "@/lib/playbook";
-import { classifyPastedReply, addNote, setStage, draftHookAction, approveHookAction, savePersonNotes } from "../../actions";
+import { classifyPastedReply, addNote, setStage, draftHookAction, approveHookAction, savePersonNotes, setLinkedinStatus, addTaskAction, completeTaskAction } from "../../actions";
+import { scanLink } from "@/lib/vars";
+import { CHANNELS } from "@/lib/services/tasks";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +29,7 @@ export default async function Person({ params }: PageProps<"/people/[id]">) {
   const convo = await d.select().from(schema.messages).where(eq(schema.messages.contactId, id)).orderBy(schema.messages.at);
   const name = `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || c.email || "Onbekend";
   const draft = c.hookDraft;
+  const openTasks = await d.select().from(schema.tasks).where(eq(schema.tasks.contactId, id)).orderBy(desc(schema.tasks.dueAt));
 
   return (
     <>
@@ -124,6 +127,34 @@ export default async function Person({ params }: PageProps<"/people/[id]">) {
             <Card title="Context bedrijf" right={<Link href={`/companies/${co.id}`} className="text-xs text-muted hover:text-ink">Bewerk →</Link>}>
               <KV items={[["Trigger", co.trigger ?? <span className="text-faint">–</span>], ["Gebruikt nu", co.currentSolution ?? <span className="text-faint">–</span>], ["Branche", co.industry], ["FTE", co.employeeCount]]} />
             </Card>)}
+          <Card title="Kanalen">
+            <div className="space-y-3 text-sm">
+              <form action={setLinkedinStatus} className="flex items-center gap-2">
+                <input type="hidden" name="contactId" value={id} />
+                <span className="w-20 text-xs text-faint">LinkedIn</span>
+                <select name="status" defaultValue={c.linkedinStatus ?? ""} className="flex-1 rounded-lg px-2 py-1.5 text-xs">
+                  {[["", "–"], ["visited", "bekeken"], ["requested", "verzoek gestuurd"], ["connected", "geconnect"], ["messaged", "bericht gestuurd"], ["replied", "gereageerd"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+                <Button variant="ghost">Zet</Button>
+              </form>
+              {c.linkedinUrl && <a href={c.linkedinUrl} target="_blank" className="block text-xs text-violet-300 hover:underline">LinkedIn-profiel ↗</a>}
+              <div className="flex items-start gap-2"><span className="w-20 shrink-0 text-xs text-faint">Scan-link</span>
+                {c.refCode ? <code className="break-all text-xs text-muted">{scanLink(c.refCode)}</code> : <span className="text-xs text-faint">komt bij inschrijving</span>}</div>
+            </div>
+            {openTasks.length > 0 && <ul className="mt-4 space-y-2 border-t border-line pt-3">{openTasks.slice(0, 8).map((t) => (
+              <li key={t.id} className="flex items-center gap-2 text-xs">
+                <Pill tone={t.status === "open" ? "accent" : "neutral"}>{t.status}</Pill>
+                <span className="flex-1 truncate">{t.title ?? CHANNELS[t.kind]?.label} <span className="text-faint">· {t.dueAt.toLocaleDateString("nl-NL")}</span></span>
+                {t.status === "open" && <form action={completeTaskAction}><input type="hidden" name="taskId" value={t.id} /><input type="hidden" name="outcome" value="done" /><button className="text-emerald-300 hover:underline">klaar</button></form>}
+              </li>))}</ul>}
+            <form action={addTaskAction} className="mt-4 flex gap-2 border-t border-line pt-3">
+              <input type="hidden" name="contactId" value={id} />{co && <input type="hidden" name="companyId" value={co.id} />}
+              <input name="title" placeholder="Taak, bv. bellen na de scan" className="flex-1 rounded-lg px-2 py-1.5 text-xs" />
+              <input type="date" name="dueAt" className="rounded-lg px-2 py-1.5 text-xs" />
+              <Button variant="ghost">+</Button>
+            </form>
+          </Card>
+
           <Card title="Reply plakken">
             <form action={classifyPastedReply} className="space-y-2">
               <input type="hidden" name="contactId" value={id} />

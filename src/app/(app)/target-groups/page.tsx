@@ -1,7 +1,9 @@
 import { desc, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Card, Table, A, Button, Field } from "@/components/ui";
-import { createTargetGroup } from "../actions";
+import { createTargetGroup, createTargetGroupFromPreset } from "../actions";
+import { PRESETS } from "@/lib/presets";
+import { ANGLES } from "@/lib/angles";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +25,18 @@ export default async function TargetGroups() {
       <Card title="Alle doelgroepen">
         <Table head={["Naam", "Bedrijven", "Invalshoek"]} rows={groups.map(({ g, companies }) => [<A key="a" href={`/target-groups/${g.id}`}>{g.name}</A>, companies, g.angle ?? "–"])} />
       </Card>
-      <Card title="Nieuwe doelgroep">
+      <Card title="Zoekrecepten voor de vibe check" right={<span className="text-xs text-faint">één klik = doelgroep met Apollo-filters en angle</span>}>
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{Object.entries(PRESETS).map(([k, p]) => (
+          <form key={k} action={createTargetGroupFromPreset} className="flex flex-col rounded-xl border border-line p-4">
+            <input type="hidden" name="preset" value={k} />
+            <div className="font-medium">{p.name}</div>
+            <p className="mt-1 flex-1 text-sm text-muted">{p.why}</p>
+            <div className="mt-2 text-xs text-faint">Angle: {ANGLES[p.angle]?.name}</div>
+            <div className="mt-3"><Button variant="ghost">Maak doelgroep</Button></div>
+          </form>))}</div>
+        <p className="mt-3 text-xs text-faint">Check de filters één keer in Apollo (vooral technologie-, vacature- en fundingfilters) en pas de JSON op de doelgroep aan als Apollo ze anders noemt.</p>
+      </Card>
+      <Card title="Nieuwe doelgroep (eigen filters)">
         <form action={createTargetGroup} className="grid gap-3 md:grid-cols-2">
           <Field label="Naam" name="name" placeholder="SaaS NL 11-200 fte – founders" />
           <Field label="Omschrijving" name="description" />

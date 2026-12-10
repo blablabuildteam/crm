@@ -1,8 +1,9 @@
 import { eq, sql } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
-import { Card, Table, A, Button, Field, StageBadge } from "@/components/ui";
-import { runSourcing, createCampaign } from "../../actions";
+import { Card, Table, A, Button, Field, StageBadge, Pill, Stat } from "@/components/ui";
+import { TIER_INFO } from "@/lib/signals";
+import { runSourcing, createCampaign, refreshSignalsAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,11 @@ export default async function TargetGroup({ params }: PageProps<"/target-groups/
     <>
       <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{g.name}</h1>
       {g.angle && <p className="text-sm text-muted">{g.angle}</p>}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        {["A", "B", "C"].map((t) => <Stat key={t} label={TIER_INFO[t].name} value={rows.filter((r) => r.co.tier === t).length} sub={TIER_INFO[t].offer.split(".")[0]} />)}
+        <Stat label="Domein spoofbaar" value={rows.filter((r) => r.co.mailCheck?.verdict === "spoofbaar").length} sub="{{mail_finding}} beschikbaar" />
+        <div className="flex items-center"><form action={refreshSignalsAction}><input type="hidden" name="targetGroupId" value={id} /><Button variant="ghost">↻ Signalen verversen</Button></form></div>
+      </div>
       <div className="grid gap-6 md:grid-cols-2">
         <Card title="Sourcen uit Apollo">
           <form action={runSourcing} className="space-y-3">
@@ -40,8 +46,10 @@ export default async function TargetGroup({ params }: PageProps<"/target-groups/
         </Card>
       </div>
       <Card title={`Bedrijven (${rows.length})`}>
-        <Table head={["Bedrijf", "Branche", "FTE", "Plaats", "Contacten", "Geverifieerd", "Fase"]}
-          rows={rows.map(({ co, contacts, verified }) => [<A key="a" href={`/companies/${co.id}`}>{co.name}</A>, co.industry ?? "–", co.employeeCount ?? "–", co.city ?? "–", contacts, verified, <StageBadge key="s" stage={co.stage} />])} />
+        <Table head={["Bedrijf", "Tier", "Labels", "FTE", "Contacten", "Geverifieerd", "Fase"]}
+          rows={[...rows].sort((a, b) => (a.co.tier ?? "Z").localeCompare(b.co.tier ?? "Z")).map(({ co, contacts, verified }) => [<A key="a" href={`/companies/${co.id}`}>{co.name}</A>,
+            co.tier ? <Pill key="t" tone={co.tier === "A" ? "good" : co.tier === "B" ? "accent" : "neutral"}>{co.tier}</Pill> : "–",
+            <span key="l" className="text-xs text-muted">{co.labels.slice(0, 4).join(" · ")}</span>, co.employeeCount ?? "–", contacts, verified, <StageBadge key="s" stage={co.stage} />])} />
       </Card>
     </>
   );

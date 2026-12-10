@@ -18,7 +18,21 @@ export const eventTypeEnum = pgEnum("event_type", [
   "sent", "delivered", "opened", "clicked", "replied", "bounced",
   "unsubscribed", "spam_complaint", "positive_reply", "negative_reply",
   "ooo", "meeting_booked", "note", "stage_change",
+  "linkedin_visit", "linkedin_request", "linkedin_connected", "linkedin_message", "linkedin_reply", "scan_completed",
 ]);
+
+export type MailCheck = {
+  provider: "google" | "microsoft" | "other" | "none";
+  spf: string | null; dmarc: string | null; dmarcPolicy: string | null;
+  issues: string[]; verdict: "ok" | "zwak" | "spoofbaar" | "onbekend";
+  /** Zin voor {{mail_finding}}, alleen als er iets mis is. */
+  finding: string | null; checkedAt: string;
+};
+
+export type ScanResult = {
+  score?: number | string | null; grade?: string | null; summary?: string | null; reportUrl?: string | null; url?: string | null;
+  findings?: { severity?: string; title: string }[]; raw?: Record<string, unknown>;
+};
 
 export const companies = pgTable("companies", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -43,6 +57,17 @@ export const companies = pgTable("companies", {
   notes: text("notes"),
   stage: stageEnum("stage").notNull().default("sourced"),
   ownerEmail: text("owner_email"),
+  /** A = maatwerk (pre-scan na ja), B = zelfscan aanbieden, C = licht (LinkedIn). Automatisch tenzij tierManual. */
+  tier: text("tier"),
+  tierManual: boolean("tier_manual").notNull().default(false),
+  tierReasons: jsonb("tier_reasons").$type<string[]>(),
+  /** Labels: automatische (stack:, mail:, trigger:, size:, scan:, bron:) en eigen labels. */
+  labels: text("labels").array().notNull().default([]),
+  /** Publieke DNS-check (SPF/DMARC/MX). Geen request naar de website zelf. */
+  mailCheck: jsonb("mail_check").$type<MailCheck>(),
+  /** Uitkomst van de zelfscan (via MCP-webhook). */
+  scan: jsonb("scan").$type<ScanResult>(),
+  scanAt: timestamp("scan_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
@@ -80,10 +105,15 @@ export const contacts = pgTable("contacts", {
   stage: stageEnum("stage").notNull().default("sourced"),
   /** Grondslag voor contact (AVG): bijv. "gerechtvaardigd belang B2B", "opt-in". */
   lawfulBasis: text("lawful_basis"),
+  /** Persoonlijke code voor de zelfscan-link (?ref=), zodat een scan aan dit contact gekoppeld wordt. */
+  refCode: text("ref_code"),
+  /** none | visited | requested | connected | messaged | replied */
+  linkedinStatus: text("linkedin_status"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   uniqueIndex("contacts_apollo_person_id_uq").on(t.apolloPersonId),
+  uniqueIndex("contacts_ref_code_uq").on(t.refCode),
   index("contacts_email_idx").on(t.email),
   index("contacts_company_idx").on(t.companyId),
 ]);
@@ -137,6 +167,12 @@ export const variants = pgTable("variants", {
   apolloSequenceId: text("apollo_sequence_id"),
   /** gmail = CRM verstuurt zelf via de gekoppelde mailbox; apollo = via een Apollo-sequence. */
   sendVia: text("send_via").notNull().default("gmail"),
+  /** Welke pijn spreken we aan (zie playbook: angles). */
+  angle: text("angle"),
+  /** Wat bieden we aan: zelfscan | prescan | gesprek | partner | fix */
+  offer: text("offer"),
+  /** Alleen voor bedrijven in deze tiers (leeg = alle). */
+  tiers: text("tiers").array().notNull().default([]),
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("variants_campaign_key_uq").on(t.campaignId, t.key)]);
@@ -217,10 +253,30 @@ export const variantSteps = pgTable("variant_steps", {
   stepNo: integer("step_no").notNull(),
   /** Werkdagen na de vorige stap. */
   delayDays: integer("delay_days").notNull().default(3),
-  /** Alleen stap 1 heeft een onderwerp; opvolgingen gaan als reply in hetzelfde gesprek. */
+  /** email | linkedin_visit | linkedin_connect | linkedin_dm | call */
+  channel: text("channel").notNull().default("email"),
+  /** Alleen de eerste mail heeft een onderwerp; volgende mails gaan als reply in hetzelfde gesprek. */
   subject: text("subject"),
-  body: text("body").notNull(),
+  body: text("body").notNull().default(""),
 }, (t) => [uniqueIndex("variant_steps_uq").on(t.variantId, t.stepNo)]);
+
+/** Handmatige acties (LinkedIn, bellen, opvolgen na zelfscan) op de pagina Vandaag. */
+export const tasks = pgTable("tasks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "cascade" }),
+  companyId: uuid("company_id").references(() => companies.id, { onDelete: "cascade" }),
+  enrollmentId: uuid("enrollment_id").references(() => enrollments.id, { onDelete: "cascade" }),
+  stepNo: integer("step_no"),
+  /** linkedin_visit | linkedin_connect | linkedin_dm | call | followup */
+  kind: text("kind").notNull(),
+  title: text("title"),
+  body: text("body"),
+  dueAt: timestamp("due_at", { withTimezone: true }).notNull().defaultNow(),
+  status: text("status").notNull().default("open"), // open | done | skipped | cancelled
+  outcome: text("outcome"),
+  doneAt: timestamp("done_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("tasks_enrollment_step_uq").on(t.enrollmentId, t.stepNo), index("tasks_open_idx").on(t.status, t.dueAt)]);
 
 /** Elke verstuurde en ontvangen mail in een gesprek. */
 export const messages = pgTable("messages", {

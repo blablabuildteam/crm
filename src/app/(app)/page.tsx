@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 const EVENT_LABEL: Record<string, [string, string]> = {
   replied: ["Reply", "💬"], positive_reply: ["Positieve reply", "🔥"], meeting_booked: ["Vibe check geboekt", "📅"],
-  clicked: ["Klik", "👆"], unsubscribed: ["Afgemeld", "✋"], bounced: ["Bounce", "⚠️"], note: ["Notitie", "📝"], stage_change: ["Fase gewijzigd", "↗️"],
+  clicked: ["Klik", "👆"], scan_completed: ["Zelfscan gedaan", "🔎"], linkedin_reply: ["LinkedIn-reply", "💬"], linkedin_connected: ["LinkedIn-connectie", "🤝"], sent: ["Mail verstuurd", "✉️"], unsubscribed: ["Afgemeld", "✋"], bounced: ["Bounce", "⚠️"], note: ["Notitie", "📝"], stage_change: ["Fase gewijzigd", "↗️"],
 };
 
 export default async function Dashboard() {
@@ -54,12 +54,17 @@ export default async function Dashboard() {
   const feed = await d.select({ ev: schema.events, c: schema.contacts, co: schema.companies }).from(schema.events)
     .leftJoin(schema.contacts, eq(schema.events.contactId, schema.contacts.id))
     .leftJoin(schema.companies, eq(schema.events.companyId, schema.companies.id))
-    .where(sql`${schema.events.type} in ('replied','positive_reply','meeting_booked','clicked','unsubscribed','bounced','note')`)
+    .where(sql`${schema.events.type} in ('replied','positive_reply','meeting_booked','clicked','unsubscribed','bounced','note','scan_completed','linkedin_reply','linkedin_connected')`)
     .orderBy(desc(schema.events.occurredAt)).limit(12);
 
   const hour = Number(new Intl.DateTimeFormat("nl-NL", { hour: "numeric", timeZone: "Europe/Amsterdam" }).format(new Date()));
   const greet = hour < 12 ? "Goedemorgen" : hour < 18 ? "Goedemiddag" : "Goedenavond";
   const bounceRate = k.contacted ? k.bounced / k.contacted : 0;
+  const [todo] = await d.select({
+    open: sql<number>`(select count(*)::int from tasks where status = 'open' and due_at <= now() + interval '1 day')`,
+    scans7: sql<number>`(select count(*)::int from events where type = 'scan_completed' and occurred_at > now() - interval '7 days')`,
+    tierA: sql<number>`(select count(*)::int from companies where tier = 'A' and stage = 'sourced')`,
+  }).from(sql`(select 1) x`);
 
   return (
     <>
@@ -75,6 +80,12 @@ export default async function Dashboard() {
         <Stat label="Benaderd" value={k.contacted} sub={`${k.people} people · ${k.companies} companies`} />
         <Stat label="Bounce" value={<span className={bounceRate > 0.02 ? "text-bad" : ""}>{pct(k.bounced, k.contacted)}</span>}
           sub={bounceRate > 0.02 ? "⚠️ Boven 2%: pauzeer en check data" : "✓ Onder 2%"} />
+      </div>
+
+      <div className="flex flex-wrap gap-3">
+        <Link href="/today" className="flex flex-1 items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 text-sm hover:border-white/20"><span className="text-2xl font-semibold tabular-nums">{todo.open}</span><span className="text-muted">acties op <b className="text-ink">Vandaag</b> (LinkedIn, opvolgen)</span><span className="ml-auto text-faint">→</span></Link>
+        <Link href="/companies?label=scan%3Agedaan" className="flex flex-1 items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 text-sm hover:border-white/20"><span className="text-2xl font-semibold tabular-nums">{todo.scans7}</span><span className="text-muted">zelfscans deze week</span><span className="ml-auto text-faint">→</span></Link>
+        <Link href="/companies?tier=A" className="flex flex-1 items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 text-sm hover:border-white/20"><span className="text-2xl font-semibold tabular-nums">{todo.tierA}</span><span className="text-muted">tier-A bedrijven nog niet benaderd</span><span className="ml-auto text-faint">→</span></Link>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">

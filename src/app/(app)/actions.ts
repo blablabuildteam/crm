@@ -8,6 +8,10 @@ import { sourceTargetGroup } from "@/lib/services/sourcing";
 import { enrollNextBatch } from "@/lib/services/enroll";
 import { handleReply, recordEvent, advanceStage, findEnrollment } from "@/lib/services/events";
 import { syncApollo } from "@/lib/services/sync";
+import { completeTask, materializeTasks, addFollowupTask } from "@/lib/services/tasks";
+import { refreshSignals, recomputeCompany } from "@/lib/services/signals";
+import { PRESETS } from "@/lib/presets";
+import { ANGLES, MAX_STEPS } from "@/lib/angles";
 import { runCompanyResearch, draftHook, approveHook } from "@/lib/services/research";
 import { checkDraft, type DraftCheck } from "@/lib/ai";
 import { lintDraft, type FormatKey, type LintResult } from "@/lib/playbook";
@@ -53,26 +57,29 @@ export async function createCampaign(f: FormData) {
 export async function upsertVariant(f: FormData) {
   const campaignId = str(f, "campaignId")!;
   const sendVia = str(f, "sendVia") ?? "gmail";
+  // Stappen 1..6: kanaal + werkdagen na vorige stap + tekst. "none" = stap weg; daarna schuiven de rest op.
+  const steps: { channel: string; delayDays: number; body: string }[] = [];
+  for (let n = 1; n <= MAX_STEPS; n++) {
+    const channel = str(f, `ch${n}`) ?? "none";
+    const body = str(f, `body${n}`) ?? "";
+    if (channel === "none" || (!body && channel !== "linkedin_visit")) continue;
+    steps.push({ channel, delayDays: steps.length === 0 ? 0 : Math.max(0, Number(str(f, `delay${n}`) ?? 3)), body });
+  }
+  const firstMail = steps.find((x) => x.channel === "email");
   const values = {
     campaignId, key: str(f, "key") ?? "A", name: str(f, "name") ?? "Variant",
-    hypothesis: str(f, "hypothesis"), subject: str(f, "subject"), body: str(f, "body"),
+    hypothesis: str(f, "hypothesis"), subject: str(f, "subject"), body: firstMail?.body ?? null,
     format: str(f, "format") ?? "custom", requiresHook: f.get("requiresHook") === "on",
     testedVariable: str(f, "testedVariable"), apolloSequenceId: str(f, "apolloSequenceId"), sendVia,
+    angle: str(f, "angle"), offer: str(f, "offer"), tiers: f.getAll("tiers").map(String).filter(Boolean),
   };
-  const [v] = await db().insert(schema.variants).values(values).onConflictDoUpdate({ target: [schema.variants.campaignId, schema.variants.key], set: values }).returning();
-  // Stappen: stap 1 = onderwerp + body; stap 2/3 = opvolgingen (leeg = geen)
-  const steps = [
-    { stepNo: 1, delayDays: 0, subject: values.subject, body: values.body },
-    { stepNo: 2, delayDays: Number(str(f, "delay2") ?? 3), subject: null, body: str(f, "body2") },
-    { stepNo: 3, delayDays: Number(str(f, "delay3") ?? 4), subject: null, body: str(f, "body3") },
-  ];
-  for (const st of steps) {
-    if (st.body) {
-      await db().insert(schema.variantSteps).values({ variantId: v.id, ...st, body: st.body })
-        .onConflictDoUpdate({ target: [schema.variantSteps.variantId, schema.variantSteps.stepNo], set: { delayDays: st.delayDays, subject: st.subject, body: st.body } });
-    } else {
-      await db().delete(schema.variantSteps).where(and(eq(schema.variantSteps.variantId, v.id), eq(schema.variantSteps.stepNo, st.stepNo)));
-    }
+  const d = db();
+  const [v] = await d.insert(schema.variants).values(values).onConflictDoUpdate({ target: [schema.variants.campaignId, schema.variants.key], set: values }).returning();
+  await d.delete(schema.variantSteps).where(and(eq(schema.variantSteps.variantId, v.id), sql`${schema.variantSteps.stepNo} > ${steps.length}`));
+  for (const [i, st] of steps.entries()) {
+    const row = { channel: st.channel, delayDays: st.delayDays, body: st.body, subject: st === firstMail ? values.subject : null };
+    await d.insert(schema.variantSteps).values({ variantId: v.id, stepNo: i + 1, ...row })
+      .onConflictDoUpdate({ target: [schema.variantSteps.variantId, schema.variantSteps.stepNo], set: row });
   }
   revalidatePath(`/campaigns/${campaignId}`);
 }
@@ -193,6 +200,56 @@ export async function updateMailbox(f: FormData) {
 export async function runMailNow() {
   const { syncInbox, sendDue } = await import("@/lib/services/mail");
   await syncInbox();
+  await materializeTasks();
   await sendDue();
   revalidatePath("/");
+}
+
+export async function completeTaskAction(f: FormData) {
+  await completeTask(str(f, "taskId")!, str(f, "outcome") ?? "done");
+  revalidatePath("/today");
+}
+
+export async function addTaskAction(f: FormData) {
+  const contactId = str(f, "contactId");
+  await addFollowupTask({ contactId, companyId: str(f, "companyId"), title: str(f, "title") ?? "Opvolgen", body: str(f, "body") ?? undefined, dueAt: str(f, "dueAt") ? new Date(str(f, "dueAt")!) : undefined });
+  revalidatePath("/today");
+  if (contactId) revalidatePath(`/people/${contactId}`);
+}
+
+export async function setLinkedinStatus(f: FormData) {
+  const contactId = str(f, "contactId")!;
+  await db().update(schema.contacts).set({ linkedinStatus: str(f, "status") }).where(eq(schema.contacts.id, contactId));
+  revalidatePath(`/people/${contactId}`);
+}
+
+/** DNS-mailcheck + labels + tier voor één bedrijf of een hele doelgroep. */
+export async function refreshSignalsAction(f: FormData) {
+  const companyId = str(f, "companyId");
+  const groupId = str(f, "targetGroupId");
+  const ids = companyId ? [companyId] : groupId
+    ? (await db().select({ id: schema.targetGroupMembers.companyId }).from(schema.targetGroupMembers).where(eq(schema.targetGroupMembers.targetGroupId, groupId))).map((r) => r.id)
+    : [];
+  await refreshSignals(ids, { force: !!companyId });
+  if (companyId) revalidatePath(`/companies/${companyId}`);
+  if (groupId) revalidatePath(`/target-groups/${groupId}`);
+}
+
+export async function saveCompanySegment(f: FormData) {
+  const id = str(f, "companyId")!;
+  const tier = str(f, "tier");
+  const labels = (str(f, "labels") ?? "").split(",").map((l) => l.trim().toLowerCase()).filter(Boolean);
+  const own = labels.filter((l) => !["stack:", "mail:", "trigger:", "size:", "scan:", "funding:"].some((p) => l.startsWith(p)));
+  await db().update(schema.companies).set({ labels: own, tierManual: !!tier && tier !== "auto", ...(tier && tier !== "auto" ? { tier } : {}) }).where(eq(schema.companies.id, id));
+  await recomputeCompany(id);
+  revalidatePath(`/companies/${id}`);
+}
+
+export async function createTargetGroupFromPreset(f: FormData) {
+  const p = PRESETS[str(f, "preset")!];
+  if (!p) throw new Error("Onbekend recept");
+  const [g] = await db().insert(schema.targetGroups).values({
+    name: p.name, description: p.why, angle: `${ANGLES[p.angle]?.name}: ${ANGLES[p.angle]?.pain}`, apolloFilters: p.filters(),
+  }).returning();
+  redirect(`/target-groups/${g.id}`);
 }

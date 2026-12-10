@@ -5,7 +5,8 @@ import { db, schema } from "@/db";
 import { Card, Button, StageBadge, PageHeader, KV, Pill, Avatar, Field } from "@/components/ui";
 import { FORMATS } from "@/lib/playbook";
 import type { Research } from "@/lib/ai";
-import { saveCompanyFields, researchCompanyAction } from "../../actions";
+import { saveCompanyFields, researchCompanyAction, refreshSignalsAction, saveCompanySegment } from "../../actions";
+import { TIER_INFO, AUTO_PREFIXES } from "@/lib/signals";
 
 export const dynamic = "force-dynamic";
 
@@ -68,6 +69,40 @@ export default async function Company({ params }: PageProps<"/companies/[id]">) 
         </div>
 
         <div className="space-y-6">
+          <Card title="Segment" right={co.tier ? <Pill tone={co.tier === "A" ? "good" : co.tier === "B" ? "accent" : "neutral"}>{TIER_INFO[co.tier]?.name}{co.tierManual ? " · handmatig" : ""}</Pill> : null}>
+            {co.tier && <p className="mb-3 text-sm text-muted">{TIER_INFO[co.tier]?.offer}</p>}
+            {co.tierReasons && co.tierReasons.length > 0 && <ul className="mb-4 space-y-0.5 text-xs text-faint">{co.tierReasons.map((r) => <li key={r}>{r}</li>)}</ul>}
+            <form action={saveCompanySegment} className="space-y-3">
+              <input type="hidden" name="companyId" value={id} />
+              <label className="block text-sm"><span className="mb-1.5 block text-xs font-medium text-muted">Tier</span>
+                <select name="tier" defaultValue={co.tierManual ? co.tier ?? "auto" : "auto"} className="w-full rounded-lg px-3 py-2">
+                  <option value="auto">Automatisch (score)</option>{["A", "B", "C"].map((t) => <option key={t} value={t}>{TIER_INFO[t].name}</option>)}
+                </select></label>
+              <div className="flex flex-wrap gap-1">{co.labels.filter((l) => AUTO_PREFIXES.some((p) => l.startsWith(p))).map((l) => <span key={l} className="rounded-md px-1.5 py-0.5 text-[11px] text-muted ring-1 ring-inset ring-line">{l}</span>)}</div>
+              <Field label="Eigen labels (komma's; de automatische hierboven worden zelf bijgehouden)" name="labels" defaultValue={co.labels.filter((l) => !AUTO_PREFIXES.some((p) => l.startsWith(p))).join(", ")} placeholder="warm-intro, partner, bron:event" />
+              <Button variant="ghost">Opslaan</Button>
+            </form>
+          </Card>
+
+          <Card title="Mail-domein (publieke DNS)" right={co.domain ? <form action={refreshSignalsAction}><input type="hidden" name="companyId" value={id} /><Button variant="ghost">{co.mailCheck ? "Opnieuw" : "Check"}</Button></form> : null}>
+            {!co.mailCheck ? <p className="text-sm text-muted">Checkt SPF, DMARC en MX: wat elke mailserver ook ziet. Geen request naar hun website of app (dat is testen, en dat doen we pas na een getekende opdracht).</p> : (
+              <div className="space-y-2 text-sm">
+                <div className="flex items-center gap-2"><Pill tone={co.mailCheck.verdict === "ok" ? "good" : co.mailCheck.verdict === "spoofbaar" ? "bad" : "warn"}>{co.mailCheck.verdict}</Pill><span className="text-xs text-faint">mail via {co.mailCheck.provider} · {new Date(co.mailCheck.checkedAt).toLocaleDateString("nl-NL")}</span></div>
+                {co.mailCheck.finding && <p className="rounded-lg bg-white/[0.03] p-2 text-xs"><span className="text-faint">{"{{mail_finding}}"} =</span> {co.mailCheck.finding}</p>}
+                <KV items={[["SPF", <code key="s" className="break-all text-xs text-muted">{co.mailCheck.spf ?? "–"}</code>], ["DMARC", <code key="d" className="break-all text-xs text-muted">{co.mailCheck.dmarc ?? "–"}</code>]]} />
+              </div>)}
+          </Card>
+
+          {co.scan && (
+            <Card title="🔎 Zelfscan" right={<span className="text-xs text-faint">{co.scanAt?.toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" })}</span>}>
+              <div className="space-y-2 text-sm">
+                {(co.scan.score != null || co.scan.grade) && <div className="text-3xl font-semibold">{co.scan.grade ?? co.scan.score}</div>}
+                {co.scan.summary && <p className="text-muted">{co.scan.summary}</p>}
+                {co.scan.findings && co.scan.findings.length > 0 && <ul className="space-y-1">{co.scan.findings.slice(0, 8).map((f, i) => <li key={i} className="text-xs">{f.severity && <Pill tone={/krit|crit|hoog|high/i.test(f.severity) ? "bad" : "neutral"}>{f.severity}</Pill>} {f.title}</li>)}</ul>}
+                {co.scan.reportUrl && <a href={co.scan.reportUrl} target="_blank" className="text-xs text-violet-300 hover:underline">Rapport ↗</a>}
+              </div>
+            </Card>)}
+
           <Card title={`People (${people.length})`}>
             {people.length === 0 ? <p className="text-sm text-faint">Nog geen personen.</p> : (
               <ul className="space-y-2">{people.map((p) => (

@@ -4,6 +4,8 @@ import { decrypt, encrypt } from "@/lib/crypto";
 import { Gmail, buildRaw, exchangeCode, header, plainText, refreshAccessToken, stripQuoted } from "@/lib/gmail";
 import { addBusinessDays, hasUnfilled, inSendWindow, render } from "@/lib/schedule";
 import { handleReply, recordEvent } from "./events";
+import { stopSequence } from "./tasks";
+import { buildVars } from "@/lib/vars";
 
 const { mailboxes, enrollments, contacts, companies, variants, variantSteps, messages, suppressions } = schema;
 const PER_RUN_PER_MAILBOX = 4; // cron elke 15 min → max ±16/uur: een menselijk tempo
@@ -52,10 +54,12 @@ export async function sendDue(now = new Date()) {
         if (supp) { await stop("stopped", "op suppressielijst"); continue; }
         const [step] = await d.select().from(variantSteps).where(and(eq(variantSteps.variantId, v.id), eq(variantSteps.stepNo, e.nextStepNo ?? 1)));
         if (!step) { await stop("finished"); continue; }
+        if (step.channel !== "email") continue; // LinkedIn/bellen: wordt een taak op Vandaag (materializeTasks)
 
-        const vars = { first_name: c.firstName, last_name: c.lastName, company: co?.name, city: c.city ?? co?.city, vibe_hook: c.hook ?? e.hookSnapshot };
+        const vars = buildVars(c, co, e.hookSnapshot);
+        const firstMail = !e.gmailThreadId;
         const body = render(step.body, vars) + (mb.signature ? `\n\n${mb.signature}` : "");
-        const subject = step.stepNo === 1 || !e.subject ? render(step.subject ?? v.subject ?? "", vars) : (e.subject.startsWith("Re:") ? e.subject : `Re: ${e.subject}`);
+        const subject = firstMail || !e.subject ? render(step.subject ?? v.subject ?? "", vars) : (e.subject.startsWith("Re:") ? e.subject : `Re: ${e.subject}`);
         if (!subject || hasUnfilled(body) || hasUnfilled(subject)) { await stop("failed", "onderwerp leeg of onvervulde {{variabele}} in de tekst"); continue; }
 
         const { raw, messageId } = buildRaw({ from: mb.email, fromName: mb.fromName, to: c.email, subject, body, inReplyTo: e.lastRfcMessageId });
@@ -65,10 +69,10 @@ export async function sendDue(now = new Date()) {
 
         const [next] = await d.select().from(variantSteps).where(and(eq(variantSteps.variantId, v.id), eq(variantSteps.stepNo, step.stepNo + 1)));
         await d.update(enrollments).set({
-          gmailThreadId: res.threadId, lastRfcMessageId: messageId, subject: step.stepNo === 1 ? subject : e.subject,
+          gmailThreadId: res.threadId, lastRfcMessageId: messageId, subject: firstMail ? subject : e.subject,
           nextStepNo: next ? next.stepNo : null, nextSendAt: next ? addBusinessDays(now, next.delayDays) : null, status: next ? "active" : "finished",
         }).where(eq(enrollments.id, e.id));
-        if (step.stepNo === 1) await d.update(contacts).set({ stage: sql`case when ${contacts.stage} = 'sourced' then 'contacted'::stage else ${contacts.stage} end`, updatedAt: sql`now()` }).where(eq(contacts.id, c.id));
+        if (firstMail) await d.update(contacts).set({ stage: sql`case when ${contacts.stage} = 'sourced' then 'contacted'::stage else ${contacts.stage} end`, updatedAt: sql`now()` }).where(eq(contacts.id, c.id));
         sent++;
       } catch (err) {
         await d.update(enrollments).set({ error: err instanceof Error ? err.message.slice(0, 500) : String(err) }).where(eq(enrollments.id, e.id));
@@ -110,7 +114,8 @@ export async function syncInbox() {
         await d.insert(messages).values({ contactId, enrollmentId: enr?.id, mailboxId: mb.id, direction: "in", gmailMessageId: m.id, gmailThreadId: m.threadId, fromEmail, subject: header(m, "Subject"), body: text.slice(0, 5000), at }).onConflictDoNothing();
         if (contactId) {
           await recordEvent({ contactId, type: "bounced", source: "gmail", externalId: m.id, enrollmentId: enr?.id, occurredAt: at });
-          await d.update(enrollments).set({ status: "stopped", error: "bounce", nextSendAt: null }).where(and(eq(enrollments.contactId, contactId), eq(enrollments.status, "active")));
+          await stopSequence(contactId, "stopped");
+          await d.update(enrollments).set({ error: "bounce" }).where(and(eq(enrollments.contactId, contactId), eq(enrollments.status, "stopped")));
           bounces++;
         }
         continue;
@@ -129,7 +134,7 @@ export async function syncInbox() {
       const reply = stripQuoted(text) || text.slice(0, 2000);
       await d.insert(messages).values({ contactId, enrollmentId: enr?.id, mailboxId: mb.id, direction: "in", gmailMessageId: m.id, gmailThreadId: m.threadId, fromEmail, subject: header(m, "Subject"), body: reply.slice(0, 10000), at }).onConflictDoNothing();
       // eerst stoppen: nooit een opvolgmail sturen naar iemand die al antwoordde
-      if (enr) await d.update(enrollments).set({ status: "replied", nextSendAt: null }).where(eq(enrollments.id, enr.id));
+      await stopSequence(contactId, "replied");
       const cls = await handleReply({ contactId, text: reply, subject: header(m, "Subject") ?? undefined, source: "gmail", externalId: m.id, enrollmentId: enr?.id ?? null })
         .catch((err) => { console.error("[syncInbox] classificatie mislukt", err); return null; });
       // afwezigheidsmelding: reeks over 5 werkdagen hervatten

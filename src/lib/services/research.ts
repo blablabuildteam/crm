@@ -15,7 +15,7 @@ export async function runCompanyResearch(companyId: string) {
     .innerJoin(targetGroups, eq(targetGroups.id, targetGroupMembers.targetGroupId)).where(eq(targetGroupMembers.companyId, companyId)).limit(1);
   const research = await researchCompany({
     offer: OFFER, targetGroupAngle: tg?.angle,
-    company: { name: co.name, domain: co.domain, industry: co.industry, employees: co.employeeCount, city: co.city, country: co.country, apollo: co.enrichment, trigger_door_mens: co.trigger, huidige_oplossing_door_mens: co.currentSolution, notities: co.notes },
+    company: { name: co.name, domain: co.domain, industry: co.industry, employees: co.employeeCount, city: co.city, country: co.country, apollo: co.enrichment, labels: co.labels, mail_check: co.mailCheck?.finding ?? null, trigger_door_mens: co.trigger, huidige_oplossing_door_mens: co.currentSolution, notities: co.notes },
     people: people.map((p) => ({ naam: `${p.firstName ?? ""} ${p.lastName ?? ""}`.trim(), functie: p.title, seniority: p.seniority, stad: p.city, apollo: p.apolloData })),
   });
   await d.update(companies).set({ aiResearch: { ...research, at: new Date().toISOString() }, updatedAt: sql`now()` }).where(eq(companies.id, companyId));
@@ -38,7 +38,7 @@ export async function draftHook(contactId: string, format?: FormatKey) {
   const input = {
     offer: OFFER, format: fmt, formatTemplate: FORMATS[fmt]?.template,
     person: { firstName: c.firstName, title: c.title, city: c.city },
-    company: { name: co.name, city: co.city, industry: co.industry, trigger: co.trigger, triggerType: co.triggerType, currentSolution: co.currentSolution, facts: research?.facts },
+    company: { name: co.name, city: co.city, industry: co.industry, trigger: co.trigger, triggerType: co.triggerType, currentSolution: co.currentSolution, facts: research?.facts, labels: co.labels, mail_check: co.mailCheck?.finding ?? null },
   };
   let draft = await writeHook(input);
   let lint = lintDraft(draft.email);

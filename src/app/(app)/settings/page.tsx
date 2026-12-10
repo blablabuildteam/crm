@@ -14,6 +14,7 @@ const ENV: [string, string][] = [
   ["GOOGLE_CLIENT_SECRET", "Gmail koppelen"],
   ["AUTH_SECRET", "Versleutelt het Gmail-token (automatisch gezet)"],
   ["APP_URL", "Vaste URL voor de Google-koppeling"],
+  ["SCAN_URL", "Basis van de persoonlijke zelfscan-link ({{scan_link}} = SCAN_URL?ref=code). Standaard blablabuild.com/vibe-check"],
   ["APOLLO_EMAIL_ACCOUNT_ID", "Alleen als je via Apollo-sequences verstuurt"],
   ["APOLLO_HOOK_FIELD_ID", "ID van custom field vibe_hook (tabel hieronder)"],
   ["ANTHROPIC_API_KEY", "Research, AI-concepten, concept-check, reply-labels"],
@@ -31,6 +32,12 @@ const STEPS: [string, string[]][] = [
     "APIs & Services → Credentials → Create credentials → OAuth client ID → Web application. Authorized redirect URI: https://crm-blablabuild.vercel.app/api/google/callback",
     "Client ID en Client secret in Vercel als GOOGLE_CLIENT_ID en GOOGLE_CLIENT_SECRET → Redeploy.",
     "Kom hier terug → 'Koppel Gmail' → log in met het adres waar je vanuit wilt mailen → vul afzendernaam en handtekening in.",
+  ]],
+  ["Zelfscan (MCP) koppelen", [
+    "Laat de zelfscan na afloop een POST doen naar https://crm-blablabuild.vercel.app/api/webhooks/scan met header x-webhook-secret: <WEBHOOK_SECRET>.",
+    "JSON: { ref?, email?, name?, domain?, url?, score?, grade?, summary?, reportUrl?, findings?: [{ severity, title }] }. Minimaal ref, email, domain of url.",
+    "ref komt uit de persoonlijke link ({{scan_link}}); zo zie je per variant/angle wie de scan echt doet. Zonder ref matcht het CRM op e-mail en daarna op domein; onbekend = nieuwe inbound lead.",
+    "Gevolg: reeks stopt, tier gaat omhoog, opvolgtaak op Vandaag met een concept op het zwakste punt, en een melding in Slack #acquisitie.",
   ]],
   ["Apollo", [
     "Apollo → Settings → Integrations → API → Create new key. Kies 'Master key' (nodig voor sequences en contacten). Zet hem in Vercel als APOLLO_API_KEY.",

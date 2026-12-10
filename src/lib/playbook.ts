@@ -4,7 +4,15 @@
  */
 
 export const OFFER = process.env.NEXT_PUBLIC_OFFER ??
-  "Vibe check van blablabuild: een kort, vrijblijvend gesprek waarin we samen kijken waar AI en automatisering in jullie bedrijf echt tijd of geld oplevert – en waar niet.";
+  "Vibe Check van blablabuild: we checken je (vaak snel of met AI gebouwde) app of portaal op lekken, vóórdat een klant, investeerder of aanvaller het doet. Vaste prijs vanaf €4.000, ±1 week, inclusief rapport, gesprek van een uur en hertest binnen 3 maanden. Testen pas na een getekende opdracht en toestemming. Instap: gratis zelfscan.";
+
+/** Wat we wél en níet mogen gebruiken in koude outreach (zie docs/vibe-check/VOORWAARDEN_EN_PROCES.md in de site-repo). */
+export const OUTREACH_GUARDRAILS = [
+  "Alleen publieke signalen: stack uit Apollo, DNS-mailcheck (SPF/DMARC), launch, funding, vacatures.",
+  "Nooit een kwetsbaarheid in hun app noemen of suggereren dat we iets getest hebben: geen test, ook geen 'even snel kijken', vóór de opdracht getekend is.",
+  "Geen angst zaaien of dreigen ('we vonden lekken'). Nieuwsgierig en behulpzaam: een vraag, of iets weggeven.",
+  "Het echte werk (pre-scan van de app) pas na een expliciet ja, met toestemming.",
+];
 
 export type FormatKey = "nine_word" | "bad_review" | "job_post" | "teardown" | "custom";
 
@@ -13,29 +21,29 @@ export const FORMATS: Record<FormatKey, { name: string; when: string; template: 
     name: "De 9-woorden mail",
     when: "Je weet wat ze willen bereiken. Werkt het best bij een duidelijk doel of project.",
     template: "{{first_name}}, zijn jullie nog bezig met {{project}} in {{city}}?",
-    example: "Sanne, zijn jullie nog bezig met die nieuwe vestiging in Utrecht?",
+    example: "Sanne, wie heeft er naar het nieuwe klantportaal gekeken vóór livegang?",
     needs: "Naam + concreet project/doel + plek",
   },
   bad_review: {
     name: "De slechte review",
-    when: "Ze hebben (publiek) geklaagd over hun huidige tool of proces.",
+    when: "Er is publiek iets te zien: een klacht, een storing, of een DNS-instelling (DMARC p=none).",
     template: "Zag je review van {{competitor}}. Wij {{what_we_fixed}}. Nog steeds bezig met {{outcome}}?",
-    example: "Zag je review van Zapier over flows die stil omvallen. Wij bouwen automatiseringen die je wél kunt monitoren. Nog steeds aan het brandjes blussen?",
-    needs: "Link naar de review / klacht + huidige oplossing",
+    example: "Op dit moment kan iedereen mail sturen die van @acme.nl lijkt te komen: jullie DMARC staat op p=none. Zal ik je de twee DNS-regels sturen?",
+    needs: "Het publieke signaal (review, statuspagina, {{mail_finding}})",
   },
   job_post: {
     name: "De vacature",
-    when: "Ze werven voor een rol die (deels) opgelost kan worden met AI/automatisering.",
+    when: "Ze werven developers: ze bouwen actief, en hebben vaak geen security-specialist.",
     template: "Zag dat jullie een {{role}} zoeken. We hielpen net een team met {{problem}}. Interesse in wat werkte?",
-    example: "Zag dat jullie een operations assistant zoeken. We hielpen net een team dat 12 uur per week offertes overtypte. Interesse in wat werkte?",
+    example: "Zag dat jullie een tweede full-stack developer zoeken. Wie kijkt er nu mee naar security van wat jullie zo snel bouwen?",
     needs: "Link naar de vacature",
   },
   teardown: {
-    name: "De gratis teardown",
-    when: "Je kunt binnen 10 minuten 2 concrete verbeterpunten vinden (site, funnel, proces).",
-    template: "Vond 2 dingen in {{where}} die jullie {{cost}} kosten. Zin in een Loom van 3 min?",
-    example: "Vond 2 stappen in jullie offerteaanvraag die ik zou automatiseren. Zin in een Loom van 3 min?",
-    needs: "De 2 punten, echt uitgezocht, vóór je mailt",
+    name: "Het gratis aanbod",
+    when: "Geef iets weg: de DNS-fix, de zelfscan, of (alleen tier A, na een ja) een pre-scan met toestemming.",
+    template: "{{observatie}}. Zal ik {{wat_je_weggeeft}} sturen?",
+    example: "Jullie portaal draait op Supabase. Daar zien we vaak data in de publieke code die achter de login hoort. Zal ik je de zelfscan van 3 minuten sturen?",
+    needs: "Een publiek signaal + iets dat je echt weggeeft. Nooit een test zonder toestemming.",
   },
   custom: {
     name: "Eigen format",
@@ -67,6 +75,7 @@ export type LintResult = { words: number; issues: { level: "error" | "warn"; tex
 export function lintDraft(text: string, opts: { template?: boolean } = {}): LintResult {
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
   const issues: LintResult["issues"] = [];
+  if (!words) return { words, issues };
   if (words > 90) issues.push({ level: "error", text: `${words} woorden: te lang, ze moeten scrollen. Mik op < 75.` });
   else if (words > 75) issues.push({ level: "warn", text: `${words} woorden: kan korter.` });
   if (FAKE_PHRASES.some((r) => r.test(text))) issues.push({ level: "error", text: "Bevat een nep-persoonlijke / clichézin." });

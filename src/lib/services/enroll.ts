@@ -2,6 +2,7 @@ import { and, eq, inArray, isNotNull, notExists, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import * as apollo from "@/lib/apollo";
 import { pickVariant } from "@/lib/variants";
+import { ensureRefCode, usedVars } from "@/lib/vars";
 
 const { campaigns, variants, variantSteps, enrollments, contacts, companies, targetGroupMembers, suppressions, events, mailboxes } = schema;
 
@@ -26,7 +27,9 @@ export async function enrollNextBatch(campaignId: string) {
   if (budget === 0) return { enrolled: 0, skipped: "daglimiet bereikt" };
 
   const candidatesV = await d.select().from(variants).where(and(eq(variants.campaignId, campaignId), eq(variants.active, true)));
-  const withStep1 = new Set((await d.select({ v: variantSteps.variantId }).from(variantSteps).where(eq(variantSteps.stepNo, 1))).map((r) => r.v));
+  const allSteps = candidatesV.length ? await d.select().from(variantSteps).where(inArray(variantSteps.variantId, candidatesV.map((v) => v.id))) : [];
+  const withStep1 = new Set(allSteps.filter((s) => s.stepNo === 1).map((s) => s.variantId));
+  const needs = new Map(candidatesV.map((v) => [v.id, usedVars(v.subject, ...allSteps.filter((s) => s.variantId === v.id).flatMap((s) => [s.subject, s.body]))]));
   const activeVariants = candidatesV.filter((v) => (v.sendVia === "apollo" ? !!v.apolloSequenceId && !!emailAccountId : withStep1.has(v.id)));
   if (!activeVariants.length) throw new Error("Geen verzendklare varianten (Gmail: stap 1 ontbreekt; Apollo: sequence-ID of APOLLO_EMAIL_ACCOUNT_ID ontbreekt)");
   const [mailbox] = await d.select().from(mailboxes).where(eq(mailboxes.active, true)).limit(1);
@@ -62,11 +65,22 @@ export async function enrollNextBatch(campaignId: string) {
   let enrolled = 0;
   const failures: string[] = [];
   for (const { contact, company } of batch) {
-    const eligible = stats.filter((st) => !activeVariants.find((v) => v.id === st.id)!.requiresHook || contact.hook);
+    // Variant past bij deze lead als de tier klopt en elke gebruikte {{variabele}} een waarde heeft
+    const have: Record<string, unknown> = {
+      first_name: contact.firstName, company: company.name, city: contact.city ?? company.city, domain: company.domain,
+      vibe_hook: contact.hook, mail_finding: company.mailCheck?.finding, scan_link: true, last_name: contact.lastName,
+    };
+    const eligible = stats.filter((st) => {
+      const v = activeVariants.find((x) => x.id === st.id)!;
+      if (v.requiresHook && !contact.hook) return false;
+      if (v.tiers.length && !v.tiers.includes(company.tier ?? "")) return false;
+      return [...(needs.get(v.id) ?? [])].every((k) => !!have[k]);
+    });
     if (!eligible.length) continue;
     const variantId = pickVariant(eligible);
     const variant = activeVariants.find((v) => v.id === variantId)!;
     if (variant.sendVia !== "apollo") {
+      await ensureRefCode(contact);
       // CRM verstuurt zelf: inplannen; sendDue() verstuurt binnen het venster in een menselijk tempo
       await d.insert(enrollments).values({
         contactId: contact.id, campaignId, variantId, hookSnapshot: contact.hook, status: "active", mailboxId: mailbox!.id,

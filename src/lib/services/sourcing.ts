@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import * as apollo from "@/lib/apollo";
+import { refreshSignals } from "./signals";
 
 const { companies, contacts, targetGroupMembers, targetGroups } = schema;
 
@@ -39,13 +40,22 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
         },
       }).onConflictDoUpdate({
         target: companies.apolloOrgId,
-        set: { name: o.name, employeeCount: o.estimated_num_employees ?? null, updatedAt: sql`now()` },
+        set: {
+          name: o.name, employeeCount: o.estimated_num_employees ?? null, updatedAt: sql`now()`,
+          enrichment: sql`coalesce(${companies.enrichment}, '{}'::jsonb) || ${JSON.stringify({
+            tech: (o.technology_names ?? o.current_technologies?.map((t) => t.name))?.slice(0, 25),
+            funding: o.total_funding_printed, fundingStage: o.latest_funding_stage, lastFundingDate: o.latest_funding_round_date,
+          })}::jsonb`,
+        },
       }).returning({ id: companies.id });
       idByOrg.set(o.id, row.id);
       idByName.set(o.name.trim().toLowerCase(), row.id);
       await d.insert(targetGroupMembers).values({ targetGroupId, companyId: row.id }).onConflictDoNothing();
       companyCount++;
     }
+
+    // Publieke signalen: DNS-mailcheck, stack-labels en tier (geen request naar de website zelf)
+    await refreshSignals([...idByOrg.values()]).catch((e) => console.error("[sourcing] signals", e));
 
     const people = await apollo.searchPeople([...idByOrg.keys()], peopleFilters, 1, 100);
     const enriched = opts.reveal === false ? people : await apollo.enrichPeople(people.map((p) => p.id));

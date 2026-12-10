@@ -42,7 +42,7 @@ export async function recordEvent(e: {
   }).onConflictDoNothing().returning();
   const row = rows[0] ?? null;
   if (row && e.contactId) {
-    if (e.type === "clicked" || e.type === "replied") await advanceStage(e.contactId, "engaged");
+    if (e.type === "clicked" || e.type === "replied" || e.type === "linkedin_reply" || e.type === "scan_completed") await advanceStage(e.contactId, "engaged");
     if (e.type === "meeting_booked") await advanceStage(e.contactId, "vibe_check");
     if (e.type === "unsubscribed" || e.type === "spam_complaint" || e.type === "bounced") {
       const [c] = await d.select().from(contacts).where(eq(contacts.id, e.contactId));

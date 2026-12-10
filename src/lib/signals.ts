@@ -1,0 +1,57 @@
+import type { schema } from "@/db";
+
+type Company = typeof schema.companies.$inferSelect;
+type Enrichment = { tech?: string[]; keywords?: string[]; lastFundingDate?: string };
+
+/** Moderne app-stacks: snel te bouwen (vaak met AI), en precies waar de vibe check lekken vindt. */
+export const STACKS: Record<string, RegExp> = {
+  vercel: /vercel/i, nextjs: /next\.?js/i, supabase: /supabase/i, firebase: /firebase/i, netlify: /netlify/i,
+  react: /^react/i, bubble: /bubble/i, webflow: /webflow/i, lovable: /lovable/i, replit: /replit/i, heroku: /heroku/i,
+  stripe: /stripe/i, aws: /amazon web services|aws/i, flutterflow: /flutterflow/i, retool: /retool/i,
+};
+const APP_STACKS = ["vercel", "nextjs", "supabase", "firebase", "netlify", "bubble", "lovable", "replit", "flutterflow", "retool"];
+export const AUTO_PREFIXES = ["stack:", "mail:", "trigger:", "size:", "scan:", "funding:"];
+
+export function autoLabels(co: Company): string[] {
+  const e = (co.enrichment ?? {}) as Enrichment;
+  const out = new Set<string>();
+  for (const t of e.tech ?? []) for (const [k, re] of Object.entries(STACKS)) if (re.test(t)) out.add(`stack:${k}`);
+  if (co.mailCheck && co.mailCheck.verdict !== "onbekend") out.add(`mail:${co.mailCheck.verdict}`);
+  if (co.triggerType) out.add(`trigger:${co.triggerType}`);
+  if (e.lastFundingDate && Date.now() - new Date(e.lastFundingDate).getTime() < 365 * 864e5) out.add("funding:recent");
+  const n = co.employeeCount ?? 0;
+  if (n) out.add(`size:${n < 10 ? "1-9" : n <= 50 ? "10-50" : n <= 200 ? "51-200" : n <= 500 ? "201-500" : "500+"}`);
+  if (co.scanAt) out.add("scan:gedaan");
+  return [...out];
+}
+
+/**
+ * Tier = hoeveel moeite we per lead steken. Bij een vibe check van €4k+ loont maatwerk bij de beste leads.
+ * A (≥6): pre-scan/maatwerk na een "ja" · B (3–5): zelfscan aanbieden · C (<3): licht, LinkedIn.
+ */
+export function scoreCompany(co: Company, labels: string[]) {
+  const reasons: string[] = [];
+  let s = 0;
+  const n = co.employeeCount ?? 0;
+  if (n >= 10 && n <= 200) { s += 2; reasons.push("+2 omvang 10–200 fte (budget, beslisser bereikbaar)"); }
+  else if (n > 200 && n <= 500) { s += 1; reasons.push("+1 omvang 201–500 fte"); }
+  else if (n > 0 && n < 10) { reasons.push("0 kleiner dan 10 fte (budget voor €4k twijfelachtig)"); }
+  if (labels.some((l) => APP_STACKS.includes(l.slice(6)) && l.startsWith("stack:"))) { s += 2; reasons.push("+2 bouwt met een moderne app-stack"); }
+  if (labels.includes("stack:stripe")) { s += 1; reasons.push("+1 verwerkt betalingen (Stripe)"); }
+  if (co.trigger) { s += 2; reasons.push("+2 gecheckte trigger: waarom nu"); }
+  if (labels.includes("funding:recent")) { s += 1; reasons.push("+1 funding < 12 mnd (due diligence)"); }
+  if (labels.includes("mail:spoofbaar")) { s += 1; reasons.push("+1 domein spoofbaar (aantoonbaar, concreet haakje)"); }
+  if (co.scanAt) { s += 4; reasons.push("+4 deed de zelfscan"); }
+  const tier = s >= 6 ? "A" : s >= 3 ? "B" : "C";
+  return { tier, score: s, reasons };
+}
+
+export function mergeLabels(existing: string[], auto: string[]) {
+  return [...new Set([...existing.filter((l) => !AUTO_PREFIXES.some((p) => l.startsWith(p))), ...auto])].sort();
+}
+
+export const TIER_INFO: Record<string, { name: string; offer: string }> = {
+  A: { name: "A · maatwerk", offer: "Persoonlijke hook + aanbod pre-scan na een ja. Mail + LinkedIn." },
+  B: { name: "B · zelfscan", offer: "Vraag of je de zelfscan mag sturen (link pas na ja of in opvolging)." },
+  C: { name: "C · licht", offer: "Alleen LinkedIn: volgen, reageren, pas berichten als ze reageren." },
+};

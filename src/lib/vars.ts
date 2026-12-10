@@ -1,0 +1,46 @@
+import { eq } from "drizzle-orm";
+import { db, schema } from "@/db";
+
+type Contact = typeof schema.contacts.$inferSelect;
+type Company = typeof schema.companies.$inferSelect;
+
+export const VARS: Record<string, string> = {
+  first_name: "voornaam",
+  company: "bedrijfsnaam",
+  city: "plaats",
+  domain: "domein, bv. acme.nl",
+  vibe_hook: "door een mens goedgekeurde hook",
+  mail_finding: "uitkomst DNS-mailcheck, bv. 'jullie DMARC staat op p=none en SPF mist Google Workspace' (alleen als er iets mis is)",
+  scan_link: "persoonlijke zelfscan-link met ?ref= (scan wordt aan dit contact gekoppeld)",
+};
+
+export function scanLink(refCode: string | null | undefined) {
+  if (!refCode) return null;
+  const base = process.env.SCAN_URL ?? "https://www.blablabuild.com/vibe-check";
+  return `${base}${base.includes("?") ? "&" : "?"}ref=${refCode}`;
+}
+
+export function buildVars(c: Contact, co: Company | null | undefined, hookSnapshot?: string | null): Record<string, string | null | undefined> {
+  return {
+    first_name: c.firstName, last_name: c.lastName, company: co?.name, city: c.city ?? co?.city,
+    domain: co?.domain?.replace(/^www\./, ""), vibe_hook: c.hook ?? hookSnapshot,
+    mail_finding: co?.mailCheck?.finding, scan_link: scanLink(c.refCode),
+  };
+}
+
+/** Welke {{variabelen}} gebruikt een tekst? */
+export const usedVars = (...texts: (string | null | undefined)[]) =>
+  new Set(texts.flatMap((t) => [...(t ?? "").matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1])));
+
+export function newRefCode() {
+  const a = "abcdefghjkmnpqrstuvwxyz23456789";
+  return Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => a[b % a.length]).join("");
+}
+
+export async function ensureRefCode(c: Contact) {
+  if (c.refCode) return c.refCode;
+  const code = newRefCode();
+  await db().update(schema.contacts).set({ refCode: code }).where(eq(schema.contacts.id, c.id));
+  c.refCode = code;
+  return code;
+}

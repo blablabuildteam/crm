@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 const NAV: { href: string; label: string; icon: string; group?: string }[] = [
   { href: "/", label: "Overzicht", icon: "M3 12l9-8 9 8M5 10v10h14V10" },
+  { href: "/today", label: "Vandaag", icon: "M8 7V3M16 7V3M4 11h16M5 5h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1zM9 16l2 2 4-4" },
   { href: "/people", label: "People", icon: "M16 19v-1a4 4 0 00-8 0v1M12 11a3 3 0 100-6 3 3 0 000 6z" },
   { href: "/companies", label: "Companies", icon: "M4 20V6l8-3 8 3v14M9 20v-4h6v4M8 9h.01M12 9h.01M16 9h.01M8 13h.01M12 13h.01M16 13h.01" },
   { href: "/research", label: "Research", icon: "M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-4.3-4.3" },
