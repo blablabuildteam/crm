@@ -7,7 +7,7 @@ const STEPS = [
   ["2. Source met Apollo", "Filters op de doelgroep → bedrijven + beslissers erin. Alleen geverifieerde e-mails worden ooit gemaild."],
   ["3. Research per bedrijf", "Claude haalt feiten, mogelijke triggers en disqualifiers uit de Apollo-data. Jij checkt de trigger (vacature, review, launch, groei) en vult in wat ze nu gebruiken."],
   ["4. Eén echte hook per persoon", "Naam, project, plek. Claude mag een concept schrijven, maar alleen met de feiten die er staan en binnen de 5 regels. Jij leest het hardop en keurt goed."],
-  ["5. Varianten testen", "Eén Apollo-sequence per variant. Test één ding tegelijk (format, onderwerp, de vraag aan het eind). Het CRM verdeelt contacten en geeft winnende varianten geleidelijk meer volume."],
+  ["5. Varianten testen", "Per variant: een eerste mail + max 2 korte opvolgingen, verstuurd vanuit je eigen Gmail. Test één ding tegelijk (format, onderwerp, de vraag aan het eind). Het CRM verdeelt contacten en geeft winnende varianten geleidelijk meer volume."],
   ["6. Meet wat telt", "Stuur op positieve replies en vibe checks, niet op opens. Bounce > 2% = stoppen. Positieve reply → Slack, vibe check geboekt → Slack."],
 ];
 

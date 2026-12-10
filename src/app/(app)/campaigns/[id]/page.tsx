@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
@@ -19,6 +19,8 @@ export default async function Campaign({ params }: PageProps<"/campaigns/[id]">)
   const [tg] = c.targetGroupId ? await d.select().from(schema.targetGroups).where(eq(schema.targetGroups.id, c.targetGroupId)) : [];
   const funnel = await variantFunnel(id);
   const vs = await d.select().from(schema.variants).where(eq(schema.variants.campaignId, id)).orderBy(schema.variants.key);
+  const allSteps = vs.length ? await d.select().from(schema.variantSteps).where(inArray(schema.variantSteps.variantId, vs.map((v) => v.id))) : [];
+  const stepOf = (vid: string | undefined, n: number) => allSteps.find((x) => x.variantId === vid && x.stepNo === n);
   const base = funnel[0];
   const nextKey = String.fromCharCode(65 + vs.length);
   const tot = funnel.reduce((a, f) => ({ sent: a.sent + f.sent, positive: a.positive + f.positive, meetings: a.meetings + f.meetings, replied: a.replied + f.replied }), { sent: 0, positive: 0, meetings: 0, replied: 0 });
@@ -48,7 +50,7 @@ export default async function Campaign({ params }: PageProps<"/campaigns/[id]">)
             const z = base && f.variant_id !== base.variant_id ? zScore(base.positive, base.sent, f.positive, f.sent) : null;
             return [
               <span key="v" className="flex items-center gap-2"><Pill tone="accent">{f.key}</Pill><span className={f.active ? "" : "text-faint line-through"}>{f.name}</span></span>,
-              <span key="f" className="text-xs text-muted">{FORMATS[(v?.format ?? "custom") as keyof typeof FORMATS]?.name}</span>,
+              <span key="f" className="text-xs text-muted">{FORMATS[(v?.format ?? "custom") as keyof typeof FORMATS]?.name}<br /><span className="text-faint">via {v?.sendVia ?? "gmail"} · {allSteps.filter((x) => x.variantId === v?.id).length} stap(pen)</span></span>,
               <span key="s" className="tabular-nums">{f.sent}</span>, pct(f.replied, f.sent),
               <InlineBar key="p" value={f.sent ? f.positive / f.sent : 0} max={maxRate} label={pct(f.positive, f.sent)} />,
               pct(f.meetings, f.sent),
@@ -74,14 +76,32 @@ export default async function Campaign({ params }: PageProps<"/campaigns/[id]">)
                 </select></label>
               <Field label="Wat test je? (één variabele)" name="testedVariable" defaultValue={v?.testedVariable} placeholder="Format: vacature vs 9-woorden" />
               <Field label="Hypothese" name="hypothesis" defaultValue={v?.hypothesis} placeholder="Een vacature als aanleiding voelt minder koud en levert meer positieve replies op" />
-              <Field label="Apollo sequence ID" name="apolloSequenceId" defaultValue={v?.apolloSequenceId} placeholder="zie Instellingen" />
+              <label className="block text-sm"><span className="mb-1.5 block text-xs font-medium text-muted">Versturen via</span>
+                <select name="sendVia" defaultValue={v?.sendVia ?? "gmail"} className="w-full rounded-lg px-3 py-2">
+                  <option value="gmail">Gmail – het CRM verstuurt zelf vanuit je eigen adres (aanbevolen)</option>
+                  <option value="apollo">Apollo-sequence</option>
+                </select></label>
+              <Field label="Apollo sequence ID (alleen bij Apollo)" name="apolloSequenceId" defaultValue={v?.apolloSequenceId} placeholder="zie Instellingen" />
               <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" name="requiresHook" defaultChecked={v?.requiresHook ?? true} className="h-4 w-4 rounded" /> Alleen mensen met een goedgekeurde hook</label>
             </div>
             <div className="space-y-3">
               <Field label="Onderwerp (kort, klein, geen clickbait)" name="subject" defaultValue={v?.subject} placeholder="vraagje over de vacature" />
               <DraftChecker name="body" template format={v?.format} rows={7} label="Body (referentie; dezelfde tekst staat in de Apollo-sequence)"
                 defaultValue={v?.body ?? `Hoi {{first_name}},\n\n{{vibe_hook}}\n\n`} />
-              <p className="text-xs text-faint">Variabelen: {"{{first_name}}"}, {"{{company}}"}, {"{{vibe_hook}}"} (de goedgekeurde hook per persoon). Zie <Link href="/playbook" className="text-ink underline">playbook</Link> voor voorbeelden.</p>
+              <p className="text-xs text-faint">Variabelen: {"{{first_name}}"}, {"{{company}}"}, {"{{city}}"}, {"{{vibe_hook}}"} (de goedgekeurde hook per persoon). Zie <Link href="/playbook" className="text-ink underline">playbook</Link> voor voorbeelden.</p>
+            </div>
+            <div className="grid gap-4 border-t border-line pt-4 lg:col-span-2 lg:grid-cols-2">
+              {[2, 3].map((n) => (
+                <div key={n} className="space-y-2">
+                  <div className="flex items-center gap-2 text-xs text-muted">
+                    <span className="font-medium text-ink">Opvolging {n - 1}</span> na
+                    <input type="number" name={`delay${n}`} min={1} max={30} defaultValue={stepOf(v?.id, n)?.delayDays ?? (n === 2 ? 3 : 4)} className="w-14 rounded-md px-2 py-1 text-xs" />
+                    werkdagen, als reply in hetzelfde gesprek. Leeg = geen.
+                  </div>
+                  <DraftChecker name={`body${n}`} template rows={4} label="" defaultValue={stepOf(v?.id, n)?.body ?? ""} />
+                </div>
+              ))}
+              <p className="text-xs text-faint lg:col-span-2">Tip: houd opvolgingen nóg korter. Eén nieuw ding per mail (een resultaat, een voorbeeld, een makkelijke uitweg: &ldquo;zeg het als dit niet speelt, dan laat ik je met rust&rdquo;). Reageert iemand, dan stopt de reeks automatisch.</p>
             </div>
             <div className="lg:col-span-2"><Button>{v ? "Opslaan" : "Variant toevoegen"}</Button></div>
           </form>

@@ -24,6 +24,7 @@ export default async function Person({ params }: PageProps<"/people/[id]">) {
   const enr = await d.select({ e: schema.enrollments, v: schema.variants, camp: schema.campaigns }).from(schema.enrollments)
     .innerJoin(schema.variants, eq(schema.enrollments.variantId, schema.variants.id))
     .innerJoin(schema.campaigns, eq(schema.enrollments.campaignId, schema.campaigns.id)).where(eq(schema.enrollments.contactId, id));
+  const convo = await d.select().from(schema.messages).where(eq(schema.messages.contactId, id)).orderBy(schema.messages.at);
   const name = `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || c.email || "Onbekend";
   const draft = c.hookDraft;
 
@@ -77,6 +78,18 @@ export default async function Person({ params }: PageProps<"/people/[id]">) {
               {!co?.trigger && !co?.currentSolution && <span className="text-xs text-warn">Tip: vul eerst trigger / huidige oplossing op het bedrijf in.</span>}
             </form>
           </Card>
+
+          {convo.length > 0 && (
+            <Card title="Gesprek" right={<span className="text-xs text-faint">via Gmail</span>}>
+              <ol className="space-y-3">{convo.map((m) => (
+                <li key={m.id} className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm ${m.direction === "out" ? "ml-auto bg-violet-500/15 ring-1 ring-inset ring-violet-400/20" : "bg-white/[0.04] ring-1 ring-inset ring-line"}`}>
+                  <div className="mb-1 flex items-center justify-between gap-4 text-[11px] text-faint">
+                    <span>{m.direction === "out" ? `Wij${m.stepNo ? ` · stap ${m.stepNo}` : ""}` : m.fromEmail}</span>
+                    <span>{m.at.toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" })}</span></div>
+                  {m.stepNo === 1 && m.subject && <div className="mb-1 text-xs font-medium text-muted">{m.subject}</div>}
+                  <p className="whitespace-pre-wrap leading-relaxed">{m.body}</p>
+                </li>))}</ol>
+            </Card>)}
 
           <Card title="Tijdlijn">
             {timeline.length === 0 ? <p className="py-6 text-center text-sm text-faint">Nog geen activiteit.</p> : (

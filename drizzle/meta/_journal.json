@@ -29,6 +29,13 @@
       "when": 1796925769677,
       "tag": "0003_hook_draft",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796927459657,
+      "tag": "0004_gmail_sending",
+      "breakpoints": true
     }
   ]
 }

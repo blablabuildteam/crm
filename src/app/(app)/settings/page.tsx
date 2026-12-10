@@ -2,14 +2,19 @@ import { desc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import * as apollo from "@/lib/apollo";
 import { Card, Table, Button, Field } from "@/components/ui";
-import { addSuppression } from "../actions";
+import { addSuppression, updateMailbox } from "../actions";
+import { sentTodayByMailbox } from "@/lib/services/mail";
 
 export const dynamic = "force-dynamic";
 
 const ENV: [string, string][] = [
   ["DATABASE_URL", "Neon, automatisch via Vercel"],
   ["APOLLO_API_KEY", "Sourcen, verrijken, sequences, tracking"],
-  ["APOLLO_EMAIL_ACCOUNT_ID", "Mailbox waarmee Apollo verstuurt (tabel hieronder)"],
+  ["GOOGLE_CLIENT_ID", "Gmail koppelen (Google Cloud OAuth-client)"],
+  ["GOOGLE_CLIENT_SECRET", "Gmail koppelen"],
+  ["AUTH_SECRET", "Versleutelt het Gmail-token (automatisch gezet)"],
+  ["APP_URL", "Vaste URL voor de Google-koppeling"],
+  ["APOLLO_EMAIL_ACCOUNT_ID", "Alleen als je via Apollo-sequences verstuurt"],
   ["APOLLO_HOOK_FIELD_ID", "ID van custom field vibe_hook (tabel hieronder)"],
   ["ANTHROPIC_API_KEY", "Research, AI-concepten, concept-check, reply-labels"],
   ["SLACK_WEBHOOK_ACQUISITIE", "Positieve replies + hete leads"],
@@ -19,11 +24,18 @@ const ENV: [string, string][] = [
 ];
 
 const STEPS: [string, string[]][] = [
+  ["Gmail (versturen vanuit je eigen adres)", [
+    "console.cloud.google.com → maak een project (bv. 'crm') in het Workspace-account van blablabuild.",
+    "APIs & Services → Library → zet 'Gmail API' aan.",
+    "APIs & Services → OAuth consent screen → User type: Internal (dan is geen Google-verificatie nodig) → app-naam 'Vibe Check CRM'.",
+    "APIs & Services → Credentials → Create credentials → OAuth client ID → Web application. Authorized redirect URI: https://crm-blablabuild.vercel.app/api/google/callback",
+    "Client ID en Client secret in Vercel als GOOGLE_CLIENT_ID en GOOGLE_CLIENT_SECRET → Redeploy.",
+    "Kom hier terug → 'Koppel Gmail' → log in met het adres waar je vanuit wilt mailen → vul afzendernaam en handtekening in.",
+  ]],
   ["Apollo", [
     "Apollo → Settings → Integrations → API → Create new key. Kies 'Master key' (nodig voor sequences en contacten). Zet hem in Vercel als APOLLO_API_KEY.",
-    "Settings → Mailboxes: koppel de mailboxen van je verzenddomeinen (niet het hoofddomein). Hun ID verschijnt hieronder → APOLLO_EMAIL_ACCOUNT_ID.",
+    "Apollo gebruiken we voor zoeken en verrijken. Versturen via Apollo kan ook (per variant te kiezen); koppel dan in Apollo een mailbox en zet de ID als APOLLO_EMAIL_ACCOUNT_ID.",
     "Settings → Objects/Fields → Contacts → nieuw tekstveld 'vibe_hook'. ID verschijnt hieronder → APOLLO_HOOK_FIELD_ID.",
-    "Engage → Sequences: per variant één sequence. Stap 1 = handmatige of automatische mail met {{first_name}} en {{vibe_hook}}. Sequence-ID hieronder → plak op de variant.",
     "Bij een doelgroep plak je Apollo-zoekfilters als JSON (locatie, aantal medewerkers, keywords, functietitels). Tip: bouw de zoekopdracht eerst in Apollo zelf.",
   ]],
   ["Anthropic (Claude)", [
@@ -42,12 +54,35 @@ async function safe<T>(fn: () => Promise<T>): Promise<T | string> {
   try { return await fn(); } catch (e) { return e instanceof Error ? e.message : String(e); }
 }
 
-export default async function Settings() {
+export default async function Settings({ searchParams }: PageProps<"/settings">) {
+  const sp = await searchParams;
+  const mbs = await db().select().from(schema.mailboxes).orderBy(schema.mailboxes.createdAt);
+  const sentToday = Object.fromEntries((await sentTodayByMailbox()).map((r) => [r.mailboxId, r.n]));
   const [seqs, accounts, fields] = await Promise.all([safe(apollo.listSequences), safe(apollo.listEmailAccounts), safe(apollo.listCustomFields)]);
   const supp = await db().select().from(schema.suppressions).orderBy(desc(schema.suppressions.createdAt)).limit(100);
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Instellingen</h1>
+      {typeof sp.gmail === "string" && <div className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-200">✓ {sp.gmail} is gekoppeld. Vul hieronder je afzendernaam en handtekening in.</div>}
+      {typeof sp.gmail_error === "string" && <div className="rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-200">Gmail koppelen mislukte: {sp.gmail_error}</div>}
+      <Card title="Gmail – versturen vanuit je eigen adres" right={process.env.GOOGLE_CLIENT_ID
+        ? <a href="/api/google/auth" className="vibe-bg rounded-lg px-3.5 py-2 text-sm font-semibold text-white">{mbs.length ? "+ Nog een adres koppelen" : "Koppel Gmail"}</a>
+        : <span className="text-xs text-warn">Eerst GOOGLE_CLIENT_ID/SECRET instellen (zie hieronder)</span>}>
+        {mbs.length === 0 ? <p className="text-sm text-muted">Nog geen adres gekoppeld. Het CRM verstuurt dan vanuit je eigen Gmail: mails staan gewoon in je Verzonden, replies komen in hetzelfde gesprek, en het CRM leest ze uit (Claude labelt, positief → Slack).</p> : (
+          <div className="space-y-4">{mbs.map((m) => (
+            <form key={m.id} action={updateMailbox} className="grid gap-3 rounded-xl border border-line p-4 md:grid-cols-[1fr_1fr_120px]">
+              <input type="hidden" name="mailboxId" value={m.id} />
+              <div className="md:col-span-3 flex flex-wrap items-center gap-3 text-sm"><b>{m.email}</b>
+                <span className="text-xs text-muted">vandaag {sentToday[m.id] ?? 0}/{m.dailyLimit} verstuurd · inbox gelezen {m.lastSyncAt ? m.lastSyncAt.toLocaleString("nl-NL", { timeStyle: "short", dateStyle: "short" }) : "nog niet"}</span>
+                <label className="ml-auto flex items-center gap-2 text-xs text-muted"><input type="checkbox" name="active" defaultChecked={m.active} /> actief</label></div>
+              <Field label="Afzendernaam" name="fromName" defaultValue={m.fromName} placeholder="Kevin" />
+              <Field label="Handtekening (platte tekst, kort)" name="signature" textarea rows={2} defaultValue={m.signature} placeholder={"Kevin\nblablabuild"} />
+              <Field label="Max per dag" name="dailyLimit" type="number" defaultValue={m.dailyLimit} />
+              <div className="md:col-span-3"><Button variant="ghost">Opslaan</Button></div>
+            </form>))}
+            <p className="text-xs text-faint">Verzendritme: werkdagen 8:30–17:30 (NL), max 4 per kwartier per adres, opvolgingen als reply in hetzelfde gesprek. Hoofddomein? Houd de daglimiet op 20–30.</p>
+          </div>)}
+      </Card>
       <div className="grid gap-6 lg:grid-cols-[1fr_1.3fr]">
         <Card title="Configuratie (Vercel → crm → Settings → Environment Variables)">
           <Table head={["Variabele", "Waarvoor", ""]} rows={ENV.map(([k, why]) => [<code key="k" className="text-xs">{k}</code>, <span key="w" className="text-xs text-muted">{why}</span>,

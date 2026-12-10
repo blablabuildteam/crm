@@ -1,6 +1,6 @@
 "use server";
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
@@ -52,13 +52,28 @@ export async function createCampaign(f: FormData) {
 
 export async function upsertVariant(f: FormData) {
   const campaignId = str(f, "campaignId")!;
+  const sendVia = str(f, "sendVia") ?? "gmail";
   const values = {
     campaignId, key: str(f, "key") ?? "A", name: str(f, "name") ?? "Variant",
     hypothesis: str(f, "hypothesis"), subject: str(f, "subject"), body: str(f, "body"),
     format: str(f, "format") ?? "custom", requiresHook: f.get("requiresHook") === "on",
-    testedVariable: str(f, "testedVariable"), apolloSequenceId: str(f, "apolloSequenceId"),
+    testedVariable: str(f, "testedVariable"), apolloSequenceId: str(f, "apolloSequenceId"), sendVia,
   };
-  await db().insert(schema.variants).values(values).onConflictDoUpdate({ target: [schema.variants.campaignId, schema.variants.key], set: values });
+  const [v] = await db().insert(schema.variants).values(values).onConflictDoUpdate({ target: [schema.variants.campaignId, schema.variants.key], set: values }).returning();
+  // Stappen: stap 1 = onderwerp + body; stap 2/3 = opvolgingen (leeg = geen)
+  const steps = [
+    { stepNo: 1, delayDays: 0, subject: values.subject, body: values.body },
+    { stepNo: 2, delayDays: Number(str(f, "delay2") ?? 3), subject: null, body: str(f, "body2") },
+    { stepNo: 3, delayDays: Number(str(f, "delay3") ?? 4), subject: null, body: str(f, "body3") },
+  ];
+  for (const st of steps) {
+    if (st.body) {
+      await db().insert(schema.variantSteps).values({ variantId: v.id, ...st, body: st.body })
+        .onConflictDoUpdate({ target: [schema.variantSteps.variantId, schema.variantSteps.stepNo], set: { delayDays: st.delayDays, subject: st.subject, body: st.body } });
+    } else {
+      await db().delete(schema.variantSteps).where(and(eq(schema.variantSteps.variantId, v.id), eq(schema.variantSteps.stepNo, st.stepNo)));
+    }
+  }
   revalidatePath(`/campaigns/${campaignId}`);
 }
 
@@ -164,4 +179,20 @@ export async function checkDraftAction(_prev: CheckState, f: FormData): Promise<
   } catch (e) {
     return { lint, text, error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+export async function updateMailbox(f: FormData) {
+  const id = str(f, "mailboxId")!;
+  await db().update(schema.mailboxes).set({
+    fromName: str(f, "fromName"), signature: str(f, "signature"),
+    dailyLimit: Math.max(1, Math.min(200, Number(str(f, "dailyLimit") ?? 30))), active: f.get("active") === "on",
+  }).where(eq(schema.mailboxes.id, id));
+  revalidatePath("/settings");
+}
+
+export async function runMailNow() {
+  const { syncInbox, sendDue } = await import("@/lib/services/mail");
+  await syncInbox();
+  await sendDue();
+  revalidatePath("/");
 }

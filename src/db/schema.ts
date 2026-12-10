@@ -135,6 +135,8 @@ export const variants = pgTable("variants", {
   /** Wat er in deze variant anders is dan in de controle (test één ding tegelijk). */
   testedVariable: text("tested_variable"),
   apolloSequenceId: text("apollo_sequence_id"),
+  /** gmail = CRM verstuurt zelf via de gekoppelde mailbox; apollo = via een Apollo-sequence. */
+  sendVia: text("send_via").notNull().default("gmail"),
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("variants_campaign_key_uq").on(t.campaignId, t.key)]);
@@ -146,10 +148,17 @@ export const enrollments = pgTable("enrollments", {
   variantId: uuid("variant_id").notNull().references(() => variants.id),
   /** Snapshot van de hook zoals die naar Apollo ging. */
   hookSnapshot: text("hook_snapshot"),
-  status: text("status").notNull().default("pending"), // pending | pushed | active | finished | stopped | failed
+  status: text("status").notNull().default("pending"), // pending | pushed | active | replied | finished | stopped | failed
   error: text("error"),
+  mailboxId: uuid("mailbox_id"),
+  /** Volgende te versturen stap (gmail) en wanneer. */
+  nextStepNo: integer("next_step_no"),
+  nextSendAt: timestamp("next_send_at", { withTimezone: true }),
+  gmailThreadId: text("gmail_thread_id"),
+  lastRfcMessageId: text("last_rfc_message_id"),
+  subject: text("subject"),
   enrolledAt: timestamp("enrolled_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [uniqueIndex("enrollments_contact_campaign_uq").on(t.contactId, t.campaignId)]);
+}, (t) => [uniqueIndex("enrollments_contact_campaign_uq").on(t.contactId, t.campaignId), index("enrollments_next_send_idx").on(t.nextSendAt)]);
 
 export const events = pgTable("events", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -186,3 +195,51 @@ export const suppressions = pgTable("suppressions", {
   reason: text("reason").notNull(), // unsubscribe | bounce | complaint | customer | manual
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("suppressions_email_idx").on(t.email), index("suppressions_domain_idx").on(t.domain)]);
+
+/** Gekoppelde Gmail-adressen waar het CRM zelf vanuit verstuurt. */
+export const mailboxes = pgTable("mailboxes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull(),
+  fromName: text("from_name"),
+  /** Versleuteld (AES-GCM) met AUTH_SECRET. */
+  refreshTokenEnc: text("refresh_token_enc").notNull(),
+  signature: text("signature"),
+  dailyLimit: integer("daily_limit").notNull().default(30),
+  active: boolean("active").notNull().default(true),
+  lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("mailboxes_email_uq").on(t.email)]);
+
+/** Stappen van een variant wanneer het CRM zelf verstuurt (stap 1 + opvolgingen in hetzelfde gesprek). */
+export const variantSteps = pgTable("variant_steps", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  variantId: uuid("variant_id").notNull().references(() => variants.id, { onDelete: "cascade" }),
+  stepNo: integer("step_no").notNull(),
+  /** Werkdagen na de vorige stap. */
+  delayDays: integer("delay_days").notNull().default(3),
+  /** Alleen stap 1 heeft een onderwerp; opvolgingen gaan als reply in hetzelfde gesprek. */
+  subject: text("subject"),
+  body: text("body").notNull(),
+}, (t) => [uniqueIndex("variant_steps_uq").on(t.variantId, t.stepNo)]);
+
+/** Elke verstuurde en ontvangen mail in een gesprek. */
+export const messages = pgTable("messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "cascade" }),
+  enrollmentId: uuid("enrollment_id").references(() => enrollments.id, { onDelete: "set null" }),
+  mailboxId: uuid("mailbox_id").references(() => mailboxes.id, { onDelete: "set null" }),
+  direction: text("direction").notNull(), // out | in
+  stepNo: integer("step_no"),
+  gmailMessageId: text("gmail_message_id"),
+  gmailThreadId: text("gmail_thread_id"),
+  rfcMessageId: text("rfc_message_id"),
+  fromEmail: text("from_email"),
+  toEmail: text("to_email"),
+  subject: text("subject"),
+  body: text("body"),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("messages_gmail_id_uq").on(t.gmailMessageId),
+  index("messages_thread_idx").on(t.gmailThreadId),
+  index("messages_contact_idx").on(t.contactId),
+]);

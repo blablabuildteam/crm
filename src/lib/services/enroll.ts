@@ -3,7 +3,7 @@ import { db, schema } from "@/db";
 import * as apollo from "@/lib/apollo";
 import { pickVariant } from "@/lib/variants";
 
-const { campaigns, variants, enrollments, contacts, companies, targetGroupMembers, suppressions, events } = schema;
+const { campaigns, variants, variantSteps, enrollments, contacts, companies, targetGroupMembers, suppressions, events, mailboxes } = schema;
 
 /**
  * Schrijft de volgende batch contacten uit de doelgroep in op de campagne:
@@ -18,7 +18,6 @@ export async function enrollNextBatch(campaignId: string) {
   if (!campaign.targetGroupId) throw new Error("Campagne heeft geen doelgroep");
 
   const emailAccountId = process.env.APOLLO_EMAIL_ACCOUNT_ID;
-  if (!emailAccountId) throw new Error("APOLLO_EMAIL_ACCOUNT_ID ontbreekt (zie /settings)");
   const hookFieldId = process.env.APOLLO_HOOK_FIELD_ID ?? process.env.APOLLO_OPENER_FIELD_ID; // Apollo custom field "vibe_hook"
 
   const [{ today }] = await d.select({ today: sql<number>`count(*)::int` }).from(enrollments)
@@ -26,8 +25,12 @@ export async function enrollNextBatch(campaignId: string) {
   const budget = Math.max(0, campaign.dailyNewContactLimit - today);
   if (budget === 0) return { enrolled: 0, skipped: "daglimiet bereikt" };
 
-  const activeVariants = await d.select().from(variants).where(and(eq(variants.campaignId, campaignId), eq(variants.active, true), isNotNull(variants.apolloSequenceId)));
-  if (!activeVariants.length) throw new Error("Geen actieve varianten met een Apollo-sequence");
+  const candidatesV = await d.select().from(variants).where(and(eq(variants.campaignId, campaignId), eq(variants.active, true)));
+  const withStep1 = new Set((await d.select({ v: variantSteps.variantId }).from(variantSteps).where(eq(variantSteps.stepNo, 1))).map((r) => r.v));
+  const activeVariants = candidatesV.filter((v) => (v.sendVia === "apollo" ? !!v.apolloSequenceId && !!emailAccountId : withStep1.has(v.id)));
+  if (!activeVariants.length) throw new Error("Geen verzendklare varianten (Gmail: stap 1 ontbreekt; Apollo: sequence-ID of APOLLO_EMAIL_ACCOUNT_ID ontbreekt)");
+  const [mailbox] = await d.select().from(mailboxes).where(eq(mailboxes.active, true)).limit(1);
+  if (activeVariants.some((v) => v.sendVia !== "apollo") && !mailbox) throw new Error("Koppel eerst een Gmail-adres (Instellingen)");
   const allRequireHook = activeVariants.every((v) => v.requiresHook);
 
   // Kandidaten: in doelgroep, e-mail geverifieerd, niet al ingeschreven in een campagne, niet gesuppressed, max 1 per bedrijf per batch.
@@ -63,6 +66,16 @@ export async function enrollNextBatch(campaignId: string) {
     if (!eligible.length) continue;
     const variantId = pickVariant(eligible);
     const variant = activeVariants.find((v) => v.id === variantId)!;
+    if (variant.sendVia !== "apollo") {
+      // CRM verstuurt zelf: inplannen; sendDue() verstuurt binnen het venster in een menselijk tempo
+      await d.insert(enrollments).values({
+        contactId: contact.id, campaignId, variantId, hookSnapshot: contact.hook, status: "active", mailboxId: mailbox!.id,
+        nextStepNo: 1, nextSendAt: new Date(Date.now() + Math.floor(Math.random() * 90) * 60 * 1000),
+      });
+      stats.find((st) => st.id === variantId)!.sent++;
+      enrolled++;
+      continue;
+    }
     const [enr] = await d.insert(enrollments).values({ contactId: contact.id, campaignId, variantId, hookSnapshot: contact.hook }).returning();
     try {
       const fields = hookFieldId && contact.hook ? { [hookFieldId]: contact.hook } : undefined;
@@ -71,7 +84,7 @@ export async function enrollNextBatch(campaignId: string) {
         organization_name: company.name, website_url: company.domain, typed_custom_fields: fields,
       })).id;
       if (contact.apolloContactId && fields) await apollo.updateContact(apolloContactId, { typed_custom_fields: fields });
-      await apollo.addToSequence(variant.apolloSequenceId!, [apolloContactId], emailAccountId);
+      await apollo.addToSequence(variant.apolloSequenceId!, [apolloContactId], emailAccountId!);
       await d.update(contacts).set({ apolloContactId, stage: "contacted", updatedAt: sql`now()` }).where(eq(contacts.id, contact.id));
       await d.update(enrollments).set({ status: "pushed" }).where(eq(enrollments.id, enr.id));
       stats.find((st) => st.id === variantId)!.sent++;
