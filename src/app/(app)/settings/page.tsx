@@ -93,7 +93,7 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
       <div className="grid gap-6 lg:grid-cols-[1fr_1.3fr]">
         <Card title="Configuratie (Vercel → crm → Settings → Environment Variables)">
           <Table head={["Variabele", "Waarvoor", ""]} rows={ENV.map(([k, why]) => [<code key="k" className="text-xs">{k}</code>, <span key="w" className="text-xs text-muted">{why}</span>,
-            process.env[k] || (k === "APOLLO_HOOK_FIELD_ID" && process.env.APOLLO_OPENER_FIELD_ID) ? <span key="s" className="text-good">✓</span> : <span key="s" className="text-bad">✗</span>])} />
+            process.env[k] || (k === "APOLLO_HOOK_FIELD_ID" && process.env.APOLLO_OPENER_FIELD_ID) || (k === "APOLLO_API_KEY" && process.env.APOLLO_KEY) ? <span key="s" className="text-good">✓</span> : <span key="s" className="text-bad">✗</span>])} />
         </Card>
         <Card title="Zo koppel je alles">
           <div className="space-y-5">{STEPS.map(([title, items]) => (

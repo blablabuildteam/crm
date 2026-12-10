@@ -12,7 +12,7 @@ export class ApolloError extends Error {
 }
 
 async function apollo<T>(path: string, init: { method?: "GET" | "POST"; body?: unknown; query?: Record<string, string | string[] | number | undefined> } = {}): Promise<T> {
-  const key = process.env.APOLLO_API_KEY;
+  const key = process.env.APOLLO_API_KEY ?? process.env.APOLLO_KEY;
   if (!key) throw new Error("APOLLO_API_KEY ontbreekt");
   const url = new URL(BASE + path);
   for (const [k, v] of Object.entries(init.query ?? {})) {
