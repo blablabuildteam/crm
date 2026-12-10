@@ -23,7 +23,7 @@ export function Sidebar({ user, logout }: { user: ReactNode; logout: () => Promi
   return (
     <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-panel/60 px-3 py-5 backdrop-blur md:flex">
       <Link href="/" className="mb-8 px-2">
-        <Wordmark sub="Vibe Check · acquisitie-CRM" />
+        <Wordmark sub="CRM" />
       </Link>
       <nav className="flex-1 space-y-0.5">
         {NAV.map((n, i) => {

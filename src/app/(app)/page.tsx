@@ -10,7 +10,7 @@ import Link from "next/link";
 export const dynamic = "force-dynamic";
 
 const EVENT_LABEL: Record<string, [string, string]> = {
-  replied: ["Reply", "💬"], positive_reply: ["Positieve reply", "🔥"], meeting_booked: ["Vibe check geboekt", "📅"],
+  replied: ["Reply", "💬"], positive_reply: ["Positieve reply", "🔥"], meeting_booked: ["Meeting geboekt", "📅"],
   clicked: ["Klik", "👆"], scan_completed: ["Zelfscan gedaan", "🔎"], linkedin_reply: ["LinkedIn-reply", "💬"], linkedin_connected: ["LinkedIn-connectie", "🤝"], sent: ["Mail verstuurd", "✉️"], unsubscribed: ["Afgemeld", "✋"], bounced: ["Bounce", "⚠️"], note: ["Notitie", "📝"], stage_change: ["Fase gewijzigd", "↗️"],
 };
 
@@ -70,11 +70,11 @@ export default async function Dashboard() {
     <>
       <PageHeader eyebrow={new Date().toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Amsterdam" })}
         title={<>{greet}{user && <>, <span className="vibe-text">{user}</span></>}</>}
-        sub={k.meetings7 || k.positive7 ? `Deze week: ${k.positive7} positieve replies en ${k.meetings7} vibe checks geboekt.` : "Kleine lijst, echte hooks. Dit is je pipeline."}
+        sub={k.meetings7 || k.positive7 ? `Deze week: ${k.positive7} positieve replies en ${k.meetings7} meetings geboekt.` : "Kleine lijst, echte hooks. Dit is je pipeline."}
         right={<form action={syncNow}><Button variant="ghost">↻ Sync met Apollo</Button></form>} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <div className="col-span-2 lg:col-span-1"><Stat hero label="Vibe checks" value={k.meetings} sub={`${pct(k.meetings, k.contacted)} van benaderd`} /></div>
+        <div className="col-span-2 lg:col-span-1"><Stat hero label="Meetings" value={k.meetings} sub={`${pct(k.meetings, k.contacted)} van benaderd`} /></div>
         <Stat label="Positieve replies" value={k.positive} sub={`${pct(k.positive, k.contacted)} van benaderd`} />
         <Stat label="Reply rate" value={pct(k.replied, k.contacted)} sub={`${k.replied} van ${k.contacted}`} />
         <Stat label="Benaderd" value={k.contacted} sub={`${k.people} people · ${k.companies} companies`} />
@@ -97,7 +97,7 @@ export default async function Dashboard() {
             { label: "Benaderd", value: k.contacted },
             { label: "Reply", value: k.replied },
             { label: "Positief", value: k.positive },
-            { label: "Vibe check", value: k.meetings },
+            { label: "Meeting", value: k.meetings },
           ]} />
         </Card>
         <div className="space-y-6">

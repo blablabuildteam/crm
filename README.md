@@ -1,6 +1,6 @@
-# Vibe Check CRM
+# blablabuild CRM
 
-Acquisitie-CRM: bedrijven sourcen uit **Apollo**, in **doelgroepen** zetten, **varianten** van de vibe-check-boodschap testen, en precies zien wie benaderd is, wie opent/klikt/reageert en wie een vibe check boekt. Positieve replies en geboekte vibe checks gaan naar **Slack**.
+Het CRM van blablabuild, voor meerdere acquisitiestrategieën (de Vibe Check is er één van): bedrijven sourcen uit **Apollo**, in **doelgroepen** zetten, **varianten** van de vibe-check-boodschap testen, en precies zien wie benaderd is, wie opent/klikt/reageert en wie een vibe check boekt. Positieve replies en geboekte vibe checks gaan naar **Slack**.
 
 ## Hoe het werkt
 

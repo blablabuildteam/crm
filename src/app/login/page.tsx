@@ -13,12 +13,12 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         <div className="relative flex h-full flex-col justify-between p-12">
           <Wordmark size="lg" />
           <div className="max-w-lg">
-            <p className="mb-4 text-xs font-medium uppercase tracking-[0.25em] text-muted">Vibe Check CRM</p>
+            <p className="mb-4 text-xs font-medium uppercase tracking-[0.25em] text-muted">blablabuild CRM</p>
             <h1 className="text-5xl font-semibold leading-[1.05] tracking-tight">
               Eén goed bericht.<br />De juiste persoon.<br /><span className="vibe-text">Op het juiste moment.</span>
             </h1>
             <p className="mt-6 max-w-md text-[15px] leading-relaxed text-muted">
-              Kleine lijst, echte research, zelf geschreven. Hier zie je wie we benaderen, wie reageert en wie aan tafel komt voor een vibe check.
+              Kleine lijst, echte research, zelf geschreven. Hier zie je wie we benaderen, wie reageert en wie met ons aan tafel komt.
             </p>
           </div>
           <div className="flex gap-8 text-xs text-faint">
@@ -32,7 +32,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         <div className="orb absolute right-10 top-10 h-64 w-64 rounded-full bg-violet-700/25 lg:hidden" />
         <div className="vibe-ring relative w-full max-w-sm rounded-3xl bg-panel/80 p-8 shadow-2xl backdrop-blur-xl">
           <div className="mb-8">
-            <div className="mb-6 lg:hidden"><Wordmark sub="Vibe Check CRM" /></div>
+            <div className="mb-6 lg:hidden"><Wordmark sub="CRM" /></div>
             <h2 className="text-2xl font-semibold tracking-tight">Welkom terug</h2>
             <p className="mt-1 text-sm text-muted">Log in om je pipeline te zien.</p>
           </div>
