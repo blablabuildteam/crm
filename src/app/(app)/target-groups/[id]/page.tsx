@@ -41,7 +41,7 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
       {g.angle && <p className="text-sm text-muted">{g.angle}</p>}
       {g.label && <p className="text-xs text-faint">Bedrijven uit deze groep krijgen het label <A href={`/companies?label=${encodeURIComponent(`groep:${g.label}`)}`}>groep:{g.label}</A>, plus automatisch sector-, stack- en mail-labels.</p>}
       {typeof sp.sourcefout === "string" && <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm">Sourcen mislukt: {sp.sourcefout}. Wat al binnen was, is bewaard.</div>}
-      {!done && rows.length === 0 && typeof sp.sourcefout !== "string" && <div className="rounded-xl border border-line bg-panel px-4 py-3 text-sm">Deze groep is nog leeg. Klik hieronder op <b>Sourcen</b> om de eerste {COMPANIES_PER_PAGE} bedrijven en hun beslissers uit Apollo te halen (duurt ± 1 minuut per pagina).</div>}
+      {!done && rows.length === 0 && typeof sp.sourcefout !== "string" && <div className="rounded-xl border border-line bg-panel px-4 py-3 text-sm">Deze groep is nog leeg. Klik hieronder op <b>Sourcen</b> om de eerste {COMPANIES_PER_PAGE} bedrijven en hun beslissers uit Apollo te halen (± 1 minuut per 25 bedrijven).</div>}
       {typeof sp.uitgesloten === "string" && <div className="rounded-xl border border-line bg-panel px-4 py-3 text-sm">⛔ {String(sp.nuit)} security-/pentestbedrijf(en) overgeslagen en geblokkeerd: {sp.uitgesloten}.</div>}
       {done && <div className="rounded-xl border border-line bg-panel px-4 py-3 text-sm">✓ Gesourcet: <b>{String(sp.bedrijven)}</b> bedrijven, <b>{String(sp.contacten)}</b> beslissers, <b>{String(sp.credits)}</b> e-mailadressen onthuld (≈ credits). {sp.deels ? " De tijd per klik was op, klik nog eens om verder te gaan." : " Volgende stap: campagne aanmaken hieronder."}</div>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
@@ -60,10 +60,13 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
             </div>
             {complete
               ? <p className="text-sm text-muted">Alles uit deze doelgroep is binnen. Over een paar weken kun je opnieuw beginnen bij pagina 1 om nieuwe bedrijven te vinden.</p>
-              : <Field label={`Aantal pagina's (${COMPANIES_PER_PAGE} bedrijven per pagina, max 10). ${list ? `Lijst: per pagina ${COMPANIES_PER_PAGE} regels` : `Volgende: pagina ${g.sourcedPages + 1}`}`} name="pages" type="number" defaultValue={1} />}
+              : <label className="block text-sm"><span className="mb-1.5 block text-xs font-medium text-muted">Hoeveel bedrijven nu ophalen{!list && g.sourcedPages > 0 ? ` (gaat verder na de eerste ${fetched})` : ""}</span>
+                  <select name="pages" defaultValue="1" className="w-full rounded-lg px-3 py-2">
+                    {[1, 2, 4].map((n) => <option key={n} value={n}>{n * COMPANIES_PER_PAGE} bedrijven · ≈ {n * COMPANIES_PER_PAGE * CREDITS_PER_COMPANY} credits · ± {n} min</option>)}
+                  </select></label>}
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="reveal" defaultChecked /> E-mailadressen onthullen (kost Apollo-credits)</label>
             <div className="rounded-lg border border-line px-3 py-2 text-xs text-muted">
-              <div><b className="text-ink">Kosten:</b> per pagina ≈ {COMPANIES_PER_PAGE * CREDITS_PER_COMPANY} e-mail-credits (max. founder + CTO per bedrijf, alleen gevonden adressen tellen). Namen en titels zoeken is gratis.</div>
+              <div><b className="text-ink">Kosten:</b> ≈ {CREDITS_PER_COMPANY} credits per bedrijf (e-mail van founder + CTO; alleen gevonden adressen tellen). Namen en titels zoeken is gratis.</div>
               {!list && left != null && left > 0 && <div className="mt-1">De rest van deze doelgroep ({left} bedrijven) kost ≈ <b className="text-ink">{left * CREDITS_PER_COMPANY}</b> credits.</div>}
               <div className="mt-1">Deze maand via het CRM onthuld: <b className="text-ink">{month}</b> e-mailadressen. Je exacte saldo staat in Apollo onder Settings → Plans & Credits.</div>
             </div>

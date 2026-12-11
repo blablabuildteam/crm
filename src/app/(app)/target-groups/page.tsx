@@ -27,7 +27,7 @@ export default async function TargetGroups() {
           g.label ? <A key="l" href={`/companies?label=${encodeURIComponent(`groep:${g.label}`)}`} className="text-xs">groep:{g.label}</A> : "–", companies, g.angle ?? "–"])} />
       </Card>
       <Card title="Zoekrecepten voor de vibe check" right={<span className="text-xs text-faint">doelgroep maken kost niets · credits pas bij sourcen</span>}>
-        <p className="mb-4 text-sm text-muted">Aantallen = beslissers (founder/CEO + CTO) in Apollo, NL; bedrijven ≈ de helft. Sourcen: {COMPANIES_PER_PAGE} bedrijven per pagina ≈ {COMPANIES_PER_PAGE * CREDITS_PER_COMPANY} e-mail-credits (alleen founder + CTO). Een bedrijf kan in meerdere groepen zitten: het krijgt dan alle groep-labels, maar krijgt nooit twee sequences tegelijk.</p>
+        <p className="mb-4 text-sm text-muted">Aantallen = beslissers (founder/CEO + CTO) in Apollo, NL; bedrijven ≈ de helft. Sourcen kost ≈ {CREDITS_PER_COMPANY} credits per bedrijf (e-mail van founder + CTO). Een bedrijf kan in meerdere groepen zitten: het krijgt dan alle groep-labels, maar krijgt nooit twee sequences tegelijk.</p>
         <div className="space-y-6">{(Object.keys(PRESET_CATS) as PresetCat[]).map((cat) => (
           <div key={cat}>
             <div className="mb-2"><span className="font-medium">{PRESET_CATS[cat].name}</span> <span className="text-xs text-faint">· {PRESET_CATS[cat].why}</span></div>
