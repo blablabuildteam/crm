@@ -150,6 +150,10 @@ export const targetGroups = pgTable("target_groups", {
   angle: text("angle"),
   /** Elk bedrijf uit deze groep krijgt het label groep:<label> (zie presets). */
   label: text("label"),
+  /** Aantal bedrijven dat Apollo voor deze filters vindt (bijgewerkt bij elke sourcing-run). */
+  apolloTotal: integer("apollo_total"),
+  /** Laatste Apollo-pagina die binnen is; de volgende run gaat verder bij +1. */
+  sourcedPages: integer("sourced_pages").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

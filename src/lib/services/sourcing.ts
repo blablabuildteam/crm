@@ -19,11 +19,20 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
   const companyFilters = { ...filters };
   delete (companyFilters as Record<string, unknown>).people;
 
-  let companyCount = 0, contactCount = 0, revealed = 0;
+  let companyCount = 0, contactCount = 0, revealed = 0, timedOut = false;
+  let total = group.apolloTotal, lastPage = group.sourcedPages;
   const groupLabel = group.label ? `groep:${group.label}` : null;
-  for (let page = 1; page <= (opts.pages ?? 1); page++) {
-    const { organizations } = await apollo.searchCompanies(companyFilters, page, opts.perPage ?? 25);
-    if (!organizations.length) break;
+  const started = Date.now();
+  // Verder waar de vorige run stopte, zodat elke klik nieuwe bedrijven oplevert.
+  for (let page = group.sourcedPages + 1; page <= group.sourcedPages + (opts.pages ?? 1); page++) {
+    // Vercel stopt de functie na 300 s: begin geen nieuwe pagina als de tijd bijna op is.
+    if (Date.now() - started > 200_000) { timedOut = true; break; }
+    const { organizations, pagination } = await apollo.searchCompanies(companyFilters, page, opts.perPage ?? 25);
+    if (pagination?.total_entries != null) total = pagination.total_entries;
+    if (!organizations.length) {
+      await d.update(targetGroups).set({ apolloTotal: total }).where(eq(targetGroups.id, targetGroupId));
+      break;
+    }
 
     const idByOrg = new Map<string, string>();
     const idByName = new Map<string, string>();
@@ -96,6 +105,9 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
       });
       contactCount++;
     }
+    // Voortgang per pagina opslaan: als de run halverwege stopt, gaat de volgende verder.
+    lastPage = page;
+    await d.update(targetGroups).set({ sourcedPages: page, apolloTotal: total }).where(eq(targetGroups.id, targetGroupId));
   }
-  return { companyCount, contactCount, revealed };
+  return { companyCount, contactCount, revealed, total, lastPage, timedOut };
 }

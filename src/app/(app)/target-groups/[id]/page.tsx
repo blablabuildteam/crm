@@ -3,8 +3,8 @@ import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
 import { Card, Table, A, Button, Field, StageBadge, Pill, Stat } from "@/components/ui";
 import { TIER_INFO } from "@/lib/signals";
-import { CREDITS_PER_COMPANY, COMPANIES_PER_PAGE } from "@/lib/presets";
-import { runSourcing, createCampaign, refreshSignalsAction } from "../../actions";
+import { CREDITS_PER_COMPANY, COMPANIES_PER_PAGE, PRESETS } from "@/lib/presets";
+import { runSourcing, resetSourcing, createCampaign, refreshSignalsAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
 // Sourcen van meerdere pagina's kan even duren (Apollo + DNS-checks).
@@ -26,6 +26,13 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
   ]);
   if (!g) notFound();
   const done = typeof sp.bedrijven === "string";
+  // Apollo telt het totaal bij de eerste run; daarvoor alleen de schatting uit het recept.
+  const preset = Object.values(PRESETS).find((p) => p.label === g.label);
+  const total = g.apolloTotal;
+  const fetched = g.sourcedPages * COMPANIES_PER_PAGE;
+  const left = total != null ? Math.max(0, total - fetched) : null;
+  const pagesLeft = left != null ? Math.ceil(left / COMPANIES_PER_PAGE) : null;
+  const complete = total != null && left === 0;
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{g.name}</h1>
@@ -33,7 +40,7 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
       {g.label && <p className="text-xs text-faint">Bedrijven uit deze groep krijgen het label <A href={`/companies?label=${encodeURIComponent(`groep:${g.label}`)}`}>groep:{g.label}</A>, plus automatisch sector-, stack- en mail-labels.</p>}
       {typeof sp.sourcefout === "string" && <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm">Sourcen mislukt: {sp.sourcefout}. Wat al binnen was, is bewaard.</div>}
       {!done && rows.length === 0 && typeof sp.sourcefout !== "string" && <div className="rounded-xl border border-line bg-panel px-4 py-3 text-sm">Deze groep is nog leeg. Klik hieronder op <b>Sourcen</b> om de eerste {COMPANIES_PER_PAGE} bedrijven en hun beslissers uit Apollo te halen (duurt ± 1 minuut per pagina).</div>}
-      {done && <div className="rounded-xl border border-line bg-panel px-4 py-3 text-sm">✓ Gesourcet: <b>{String(sp.bedrijven)}</b> bedrijven, <b>{String(sp.contacten)}</b> beslissers, <b>{String(sp.credits)}</b> e-mailadressen onthuld (≈ credits). Volgende stap: campagne aanmaken hieronder.</div>}
+      {done && <div className="rounded-xl border border-line bg-panel px-4 py-3 text-sm">✓ Gesourcet: <b>{String(sp.bedrijven)}</b> bedrijven, <b>{String(sp.contacten)}</b> beslissers, <b>{String(sp.credits)}</b> e-mailadressen onthuld (≈ credits). {sp.deels ? " De tijd per klik was op, klik nog eens om verder te gaan." : " Volgende stap: campagne aanmaken hieronder."}</div>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         {["A", "B", "C"].map((t) => <Stat key={t} label={TIER_INFO[t].name} value={rows.filter((r) => r.co.tier === t).length} sub={TIER_INFO[t].offer.split(".")[0]} />)}
         <Stat label="Domein spoofbaar" value={rows.filter((r) => r.co.mailCheck?.verdict === "spoofbaar").length} sub="{{mail_finding}} beschikbaar" />
@@ -43,14 +50,23 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
         <Card title="Sourcen uit Apollo">
           <form action={runSourcing} className="space-y-3">
             <input type="hidden" name="targetGroupId" value={id} />
-            <Field label={`Aantal pagina's (${COMPANIES_PER_PAGE} bedrijven per pagina, max 10)`} name="pages" type="number" defaultValue={1} />
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-lg border border-line px-2 py-2"><div className="text-lg font-semibold">{total ?? (preset ? `± ${Math.round(preset.approx / 2)}` : "?")}</div><div className="text-[11px] text-muted">{total != null ? "in Apollo" : "geschat, telt bij 1e klik"}</div></div>
+              <div className="rounded-lg border border-line px-2 py-2"><div className="text-lg font-semibold">{rows.length}</div><div className="text-[11px] text-muted">binnen</div></div>
+              <div className="rounded-lg border border-line px-2 py-2"><div className="text-lg font-semibold">{left ?? "?"}</div><div className="text-[11px] text-muted">{pagesLeft != null ? `nog te halen (${pagesLeft} pag.)` : "nog te halen"}</div></div>
+            </div>
+            {complete
+              ? <p className="text-sm text-muted">Alles uit deze doelgroep is binnen. Over een paar weken kun je opnieuw beginnen bij pagina 1 om nieuwe bedrijven te vinden.</p>
+              : <Field label={`Aantal pagina's (${COMPANIES_PER_PAGE} bedrijven per pagina, max 10). Volgende: pagina ${g.sourcedPages + 1}`} name="pages" type="number" defaultValue={1} />}
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="reveal" defaultChecked /> E-mailadressen onthullen (kost Apollo-credits)</label>
             <div className="rounded-lg border border-line px-3 py-2 text-xs text-muted">
               <div><b className="text-ink">Kosten:</b> per pagina ≈ {COMPANIES_PER_PAGE * CREDITS_PER_COMPANY} e-mail-credits (max. founder + CTO per bedrijf, alleen gevonden adressen tellen). Namen en titels zoeken is gratis.</div>
+              {left != null && left > 0 && <div className="mt-1">De rest van deze doelgroep ({left} bedrijven) kost ≈ <b className="text-ink">{left * CREDITS_PER_COMPANY}</b> credits.</div>}
               <div className="mt-1">Deze maand via het CRM onthuld: <b className="text-ink">{month}</b> e-mailadressen. Je exacte saldo staat in Apollo onder Settings → Plans & Credits.</div>
             </div>
-            <Button>Sourcen</Button>
+            {!complete && <Button>Sourcen</Button>}
           </form>
+          {g.sourcedPages > 0 && <form action={resetSourcing} className="mt-2"><input type="hidden" name="targetGroupId" value={id} /><Button variant="ghost">↺ Opnieuw vanaf pagina 1</Button></form>}
         </Card>
         <Card title="Campagne starten voor deze doelgroep">
           <form action={createCampaign} className="space-y-3">

@@ -47,13 +47,20 @@ export async function runSourcing(f: FormData) {
   let q: string;
   try {
     const r = await sourceTargetGroup(id, { pages, reveal: str(f, "reveal") === "on" });
-    q = `bedrijven=${r.companyCount}&contacten=${r.contactCount}&credits=${r.revealed}`;
+    q = `bedrijven=${r.companyCount}&contacten=${r.contactCount}&credits=${r.revealed}${r.timedOut ? "&deels=1" : ""}`;
   } catch (e) {
     console.error("[sourcing]", e);
     q = `sourcefout=${encodeURIComponent((e instanceof Error ? e.message : String(e)).slice(0, 400))}`;
   }
   revalidatePath(`/target-groups/${id}`);
   redirect(`/target-groups/${id}?${q}`);
+}
+
+/** Begint de doelgroep weer bij Apollo-pagina 1 (bv. na een maand: nieuwe bedrijven). Bestaande bedrijven blijven staan. */
+export async function resetSourcing(f: FormData) {
+  const id = str(f, "targetGroupId")!;
+  await db().update(schema.targetGroups).set({ sourcedPages: 0 }).where(eq(schema.targetGroups.id, id));
+  revalidatePath(`/target-groups/${id}`);
 }
 
 export async function createCampaign(f: FormData) {
