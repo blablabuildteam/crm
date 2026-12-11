@@ -44,9 +44,16 @@ export async function createTargetGroup(f: FormData) {
 export async function runSourcing(f: FormData) {
   const id = str(f, "targetGroupId")!;
   const pages = Math.min(10, Math.max(1, Number(str(f, "pages") ?? 1)));
-  const r = await sourceTargetGroup(id, { pages, reveal: str(f, "reveal") === "on" });
+  let q: string;
+  try {
+    const r = await sourceTargetGroup(id, { pages, reveal: str(f, "reveal") === "on" });
+    q = `bedrijven=${r.companyCount}&contacten=${r.contactCount}&credits=${r.revealed}`;
+  } catch (e) {
+    console.error("[sourcing]", e);
+    q = `sourcefout=${encodeURIComponent((e instanceof Error ? e.message : String(e)).slice(0, 400))}`;
+  }
   revalidatePath(`/target-groups/${id}`);
-  redirect(`/target-groups/${id}?bedrijven=${r.companyCount}&contacten=${r.contactCount}&credits=${r.revealed}`);
+  redirect(`/target-groups/${id}?${q}`);
 }
 
 export async function createCampaign(f: FormData) {

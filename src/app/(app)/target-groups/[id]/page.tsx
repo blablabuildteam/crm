@@ -31,6 +31,8 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
       <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{g.name}</h1>
       {g.angle && <p className="text-sm text-muted">{g.angle}</p>}
       {g.label && <p className="text-xs text-faint">Bedrijven uit deze groep krijgen het label <A href={`/companies?label=${encodeURIComponent(`groep:${g.label}`)}`}>groep:{g.label}</A>, plus automatisch sector-, stack- en mail-labels.</p>}
+      {typeof sp.sourcefout === "string" && <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm">Sourcen mislukt: {sp.sourcefout}. Wat al binnen was, is bewaard.</div>}
+      {!done && rows.length === 0 && typeof sp.sourcefout !== "string" && <div className="rounded-xl border border-line bg-panel px-4 py-3 text-sm">Deze groep is nog leeg. Klik hieronder op <b>Sourcen</b> om de eerste {COMPANIES_PER_PAGE} bedrijven en hun beslissers uit Apollo te halen (duurt ± 1 minuut per pagina).</div>}
       {done && <div className="rounded-xl border border-line bg-panel px-4 py-3 text-sm">✓ Gesourcet: <b>{String(sp.bedrijven)}</b> bedrijven, <b>{String(sp.contacten)}</b> beslissers, <b>{String(sp.credits)}</b> e-mailadressen onthuld (≈ credits). Volgende stap: campagne aanmaken hieronder.</div>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         {["A", "B", "C"].map((t) => <Stat key={t} label={TIER_INFO[t].name} value={rows.filter((r) => r.co.tier === t).length} sub={TIER_INFO[t].offer.split(".")[0]} />)}
