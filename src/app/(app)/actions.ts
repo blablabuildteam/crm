@@ -87,6 +87,16 @@ export async function resetSourcing(f: FormData) {
   revalidatePath(`/target-groups/${id}`);
 }
 
+/** Doelgroep weg (bedrijven en contacten blijven in het CRM). Niet als er een campagne aan hangt. */
+export async function deleteTargetGroup(f: FormData) {
+  const id = str(f, "targetGroupId")!;
+  const [c] = await db().select({ id: schema.campaigns.id }).from(schema.campaigns).where(eq(schema.campaigns.targetGroupId, id)).limit(1);
+  if (c) redirect(`/target-groups/${id}?sourcefout=${encodeURIComponent("Er hangt een campagne aan deze doelgroep; verwijder of verplaats die eerst")}`);
+  await db().delete(schema.targetGroups).where(eq(schema.targetGroups.id, id));
+  revalidatePath("/target-groups");
+  redirect("/target-groups");
+}
+
 export async function createCampaign(f: FormData) {
   const [c] = await db().insert(schema.campaigns).values({
     name: str(f, "name") ?? "Nieuwe campagne",
@@ -320,6 +330,9 @@ export async function saveCompanySegment(f: FormData) {
 export async function createTargetGroupFromPreset(f: FormData) {
   const p = PRESETS[str(f, "preset")!];
   if (!p) throw new Error("Onbekend recept");
+  // Bestaat dit recept al als doelgroep? Dan daarheen, geen tweede (lege) groep.
+  const [existing] = await db().select({ id: schema.targetGroups.id }).from(schema.targetGroups).where(eq(schema.targetGroups.label, p.label)).limit(1);
+  if (existing) redirect(`/target-groups/${existing.id}`);
   const [g] = await db().insert(schema.targetGroups).values({
     name: p.name, description: p.why, label: p.label, angle: `${ANGLES[p.angle]?.name}: ${ANGLES[p.angle]?.pain}`, apolloFilters: p.filters(),
   }).returning();

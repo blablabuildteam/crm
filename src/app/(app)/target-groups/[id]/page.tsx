@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import { Card, Table, A, Button, Field, StageBadge, Pill, Stat } from "@/components/ui";
 import { TIER_INFO } from "@/lib/signals";
 import { CREDITS_PER_COMPANY, COMPANIES_PER_PAGE, PRESETS } from "@/lib/presets";
-import { runSourcing, resetSourcing, appendToList, createCampaign, refreshSignalsAction } from "../../actions";
+import { runSourcing, resetSourcing, appendToList, deleteTargetGroup, createCampaign, refreshSignalsAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
 // Sourcen van meerdere pagina's kan even duren (Apollo + DNS-checks).
@@ -105,6 +105,8 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
             co.tier ? <Pill key="t" tone={co.tier === "A" ? "good" : co.tier === "B" ? "accent" : "neutral"}>{co.tier}</Pill> : "–",
             <span key="l" className="text-xs text-muted">{co.labels.slice(0, 4).join(" · ")}</span>, co.employeeCount ?? "–", contacts, verified, <StageBadge key="s" stage={co.stage} />])} />
       </Card>
+      <form action={deleteTargetGroup} className="flex items-center gap-3 text-xs text-faint"><input type="hidden" name="targetGroupId" value={id} />
+        <Button variant="ghost">Doelgroep verwijderen</Button><span>De bedrijven en contacten blijven in het CRM; alleen deze groep verdwijnt.</span></form>
     </>
   );
 }
