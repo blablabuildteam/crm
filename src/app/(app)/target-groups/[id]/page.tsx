@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import { Card, Table, A, Button, Field, StageBadge, Pill, Stat } from "@/components/ui";
 import { TIER_INFO } from "@/lib/signals";
 import { CREDITS_PER_COMPANY, COMPANIES_PER_PAGE, PRESETS } from "@/lib/presets";
-import { runSourcing, resetSourcing, createCampaign, refreshSignalsAction } from "../../actions";
+import { runSourcing, resetSourcing, appendToList, createCampaign, refreshSignalsAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
 // Sourcen van meerdere pagina's kan even duren (Apollo + DNS-checks).
@@ -32,7 +32,9 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
   const fetched = g.sourcedPages * COMPANIES_PER_PAGE;
   const left = total != null ? Math.max(0, total - fetched) : null;
   const pagesLeft = left != null ? Math.ceil(left / COMPANIES_PER_PAGE) : null;
-  const complete = total != null && left === 0;
+  const list = g.importList;
+  const listOpen = list?.filter((x) => x.status === "open").length ?? 0;
+  const complete = list ? listOpen === 0 : total != null && left === 0;
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{g.name}</h1>
@@ -54,20 +56,20 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-lg border border-line px-2 py-2"><div className="text-lg font-semibold">{total ?? (preset ? `± ${Math.round(preset.approx / 2)}` : "?")}</div><div className="text-[11px] text-muted">{total != null ? "in Apollo" : "geschat, telt bij 1e klik"}</div></div>
               <div className="rounded-lg border border-line px-2 py-2"><div className="text-lg font-semibold">{rows.length}</div><div className="text-[11px] text-muted">binnen</div></div>
-              <div className="rounded-lg border border-line px-2 py-2"><div className="text-lg font-semibold">{left ?? "?"}</div><div className="text-[11px] text-muted">{pagesLeft != null ? `nog te halen (${pagesLeft} pag.)` : "nog te halen"}</div></div>
+              <div className="rounded-lg border border-line px-2 py-2"><div className="text-lg font-semibold">{list ? listOpen : left ?? "?"}</div><div className="text-[11px] text-muted">{pagesLeft != null ? `nog te halen (${pagesLeft} pag.)` : "nog te halen"}</div></div>
             </div>
             {complete
               ? <p className="text-sm text-muted">Alles uit deze doelgroep is binnen. Over een paar weken kun je opnieuw beginnen bij pagina 1 om nieuwe bedrijven te vinden.</p>
-              : <Field label={`Aantal pagina's (${COMPANIES_PER_PAGE} bedrijven per pagina, max 10). Volgende: pagina ${g.sourcedPages + 1}`} name="pages" type="number" defaultValue={1} />}
+              : <Field label={`Aantal pagina's (${COMPANIES_PER_PAGE} bedrijven per pagina, max 10). ${list ? `Lijst: per pagina ${COMPANIES_PER_PAGE} regels` : `Volgende: pagina ${g.sourcedPages + 1}`}`} name="pages" type="number" defaultValue={1} />}
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="reveal" defaultChecked /> E-mailadressen onthullen (kost Apollo-credits)</label>
             <div className="rounded-lg border border-line px-3 py-2 text-xs text-muted">
               <div><b className="text-ink">Kosten:</b> per pagina ≈ {COMPANIES_PER_PAGE * CREDITS_PER_COMPANY} e-mail-credits (max. founder + CTO per bedrijf, alleen gevonden adressen tellen). Namen en titels zoeken is gratis.</div>
-              {left != null && left > 0 && <div className="mt-1">De rest van deze doelgroep ({left} bedrijven) kost ≈ <b className="text-ink">{left * CREDITS_PER_COMPANY}</b> credits.</div>}
+              {!list && left != null && left > 0 && <div className="mt-1">De rest van deze doelgroep ({left} bedrijven) kost ≈ <b className="text-ink">{left * CREDITS_PER_COMPANY}</b> credits.</div>}
               <div className="mt-1">Deze maand via het CRM onthuld: <b className="text-ink">{month}</b> e-mailadressen. Je exacte saldo staat in Apollo onder Settings → Plans & Credits.</div>
             </div>
             {!complete && <Button>Sourcen</Button>}
           </form>
-          {g.sourcedPages > 0 && <form action={resetSourcing} className="mt-2"><input type="hidden" name="targetGroupId" value={id} /><Button variant="ghost">↺ Opnieuw vanaf pagina 1</Button></form>}
+          {!list && g.sourcedPages > 0 && <form action={resetSourcing} className="mt-2"><input type="hidden" name="targetGroupId" value={id} /><Button variant="ghost">↺ Opnieuw vanaf pagina 1</Button></form>}
         </Card>
         <Card title="Campagne starten voor deze doelgroep">
           <form action={createCampaign} className="space-y-3">
@@ -88,6 +90,15 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
           </form>
         </Card>
       </div>
+      {list && <Card title={`Lijst (${list.length} regels)`} right={<span className="text-xs text-faint">{list.filter((x) => x.status === "found").length} gevonden · {list.filter((x) => x.status === "not_found").length} niet gevonden · {list.filter((x) => x.status === "excluded").length} uitgesloten · {listOpen} open</span>}>
+        <Table head={["Regel", "Gevonden als", "Haakje", "Status"]} rows={list.map((x) => [
+          x.url ? <A key="q" href={x.url}>{x.q}</A> : x.q,
+          x.matched ? <span key="m">{x.companyId ? <A href={`/companies/${x.companyId}`}>{x.matched}</A> : x.matched} <span className="text-xs text-faint">{x.matchedDomain}</span>{!x.exact && <Pill tone="accent">controleren</Pill>}</span> : "–",
+          <span key="h" className="text-xs text-muted">{x.hook ?? "–"}</span>,
+          x.status === "found" ? <Pill key="s" tone="good">binnen</Pill> : x.status === "not_found" ? <Pill key="s" tone="neutral">niet in Apollo</Pill> : x.status === "excluded" ? <Pill key="s" tone="neutral">uitgesloten</Pill> : <Pill key="s" tone="neutral">open</Pill>])} />
+        <form action={appendToList} className="mt-3 space-y-2"><input type="hidden" name="targetGroupId" value={id} />
+          <Field label="Regels toevoegen (naam of domein ; haakje ; link)" name="list" textarea /><Button variant="ghost">Toevoegen</Button></form>
+      </Card>}
       <Card title={`Bedrijven (${rows.length})`}>
         <Table head={["Bedrijf", "Tier", "Labels", "FTE", "Contacten", "Geverifieerd", "Fase"]}
           rows={[...rows].sort((a, b) => (a.co.tier ?? "Z").localeCompare(b.co.tier ?? "Z")).map(({ co, contacts, verified }) => [<A key="a" href={`/companies/${co.id}`}>{co.name}</A>,

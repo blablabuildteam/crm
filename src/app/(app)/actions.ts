@@ -4,7 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
-import { sourceTargetGroup } from "@/lib/services/sourcing";
+import { sourceTargetGroup, parseList } from "@/lib/services/sourcing";
 import { enrollNextBatch } from "@/lib/services/enroll";
 import { handleReply, recordEvent, advanceStage, findEnrollment } from "@/lib/services/events";
 import { syncApollo } from "@/lib/services/sync";
@@ -13,6 +13,7 @@ import { refreshSignals, recomputeCompany } from "@/lib/services/signals";
 import { STARTER_VARIANTS } from "@/lib/starter";
 import { startVibeCheck } from "@/lib/services/vibecheck";
 import { PRESETS } from "@/lib/presets";
+import { DECISION_MAKER_FILTERS } from "@/lib/roles";
 import { ANGLES, MAX_STEPS } from "@/lib/angles";
 import { runCompanyResearch, draftHook, approveHook } from "@/lib/services/research";
 import { checkDraft, type DraftCheck } from "@/lib/ai";
@@ -39,6 +40,29 @@ export async function createTargetGroup(f: FormData) {
     apolloFilters: parseJson(str(f, "apolloFilters")),
   }).returning();
   redirect(`/target-groups/${g.id}`);
+}
+
+export async function createListGroup(f: FormData) {
+  const list = parseList(str(f, "list") ?? "");
+  if (!list.length) throw new Error("Plak minstens één bedrijf of domein");
+  const name = str(f, "name") ?? "Eigen lijst";
+  const label = (str(f, "label") ?? name).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+  const [g] = await db().insert(schema.targetGroups).values({
+    name, description: str(f, "description"), angle: str(f, "angle"), label, importList: list, apolloTotal: list.length,
+    apolloFilters: { people: DECISION_MAKER_FILTERS },
+  }).returning();
+  redirect(`/target-groups/${g.id}`);
+}
+
+/** Regels toevoegen aan een bestaande lijst-doelgroep (dubbele worden overgeslagen). */
+export async function appendToList(f: FormData) {
+  const id = str(f, "targetGroupId")!;
+  const [g] = await db().select().from(schema.targetGroups).where(eq(schema.targetGroups.id, id));
+  const have = new Set((g?.importList ?? []).map((x) => x.q.toLowerCase()));
+  const add = parseList(str(f, "list") ?? "").filter((x) => !have.has(x.q.toLowerCase()));
+  const list = [...(g?.importList ?? []), ...add];
+  await db().update(schema.targetGroups).set({ importList: list, apolloTotal: list.length }).where(eq(schema.targetGroups.id, id));
+  revalidatePath(`/target-groups/${id}`);
 }
 
 export async function runSourcing(f: FormData) {

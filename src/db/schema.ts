@@ -140,6 +140,13 @@ export const contacts = pgTable("contacts", {
 ]);
 
 /** Doelgroep / segment, bijv. "SaaS 20-200 fte NL, founders". */
+/** Eén regel uit een geïmporteerde lijst: bedrijf of domein, met het haakje waarom we ze benaderen. */
+export type ListItem = {
+  q: string; hook?: string; url?: string;
+  status: "open" | "found" | "not_found" | "excluded";
+  companyId?: string; matched?: string; matchedDomain?: string; exact?: boolean;
+};
+
 export const targetGroups = pgTable("target_groups", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
@@ -154,6 +161,8 @@ export const targetGroups = pgTable("target_groups", {
   apolloTotal: integer("apollo_total"),
   /** Laatste Apollo-pagina die binnen is; de volgende run gaat verder bij +1. */
   sourcedPages: integer("sourced_pages").notNull().default(0),
+  /** Doelgroep uit een eigen lijst (bv. gasten van een podcast) i.p.v. Apollo-filters. */
+  importList: jsonb("import_list").$type<ListItem[]>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

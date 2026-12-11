@@ -1,7 +1,7 @@
 import { desc, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Card, Table, A, Button, Field } from "@/components/ui";
-import { createTargetGroup, createTargetGroupFromPreset } from "../actions";
+import { createTargetGroup, createTargetGroupFromPreset, createListGroup } from "../actions";
 import { PRESETS, PRESET_CATS, CREDITS_PER_COMPANY, COMPANIES_PER_PAGE, type PresetCat } from "@/lib/presets";
 import { ANGLES } from "@/lib/angles";
 
@@ -43,6 +43,17 @@ export default async function TargetGroups() {
                 <div className="mt-3"><Button variant="ghost">Maak doelgroep</Button></div>
               </form>))}</div>
           </div>))}</div>
+      </Card>
+      <Card title="Doelgroep uit een eigen lijst" right={<span className="text-xs text-faint">bv. gasten van een podcast of tv-programma</span>}>
+        <form action={createListGroup} className="grid gap-3 md:grid-cols-2">
+          <Field label="Naam" name="name" placeholder="Dutch Dragons · gasten" />
+          <Field label="Label (groep:…)" name="label" placeholder="dutch-dragons" />
+          <div className="md:col-span-2"><Field label="Invalshoek / waarom deze mensen (gaat mee naar Claude voor de opener)" name="angle" textarea placeholder="Stonden in de schijnwerpers met hun bedrijf: meer bezoekers, meer aandacht, ook van mensen met verkeerde bedoelingen." /></div>
+          <div className="md:col-span-2"><Field label="Eén bedrijf per regel: naam of domein ; haakje ; link (haakje en link optioneel)" name="list" textarea
+            placeholder={"skins.nl ; Philip was te gast in Dutch Dragons #97 ; https://podimo.com/...\nFilling Pieces ; Guillaume in Dutch Dragons #111\nmila-health.nl"} /></div>
+          <div className="text-xs text-muted md:col-span-2">Het haakje komt bij het bedrijf als trigger en is in mails te gebruiken als <code>{"{{trigger}}"}</code>. Een domein wordt exact gevonden, een naam is een gok: controleer die op de doelgroeppagina. Security-/pentestbedrijven worden overgeslagen. Credits pas bij Sourcen, ≈ {CREDITS_PER_COMPANY} per bedrijf.</div>
+          <div><Button>Lijst aanmaken</Button></div>
+        </form>
       </Card>
       <Card title="Nieuwe doelgroep (eigen filters)">
         <form action={createTargetGroup} className="grid gap-3 md:grid-cols-2">

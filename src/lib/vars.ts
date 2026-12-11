@@ -11,6 +11,7 @@ export const VARS: Record<string, string> = {
   domain: "domein, bv. acme.nl",
   vibe_hook: "door een mens goedgekeurde hook",
   mail_finding: "uitkomst DNS-mailcheck, bv. 'jullie DMARC staat op p=none en SPF mist Google Workspace' (alleen als er iets mis is)",
+  trigger: "het haakje bij het bedrijf, bv. 'Philip was te gast in Dutch Dragons #97' (uit een lijst-doelgroep)",
   scan_link: "persoonlijke zelfscan-link met ?ref= (scan wordt aan dit contact gekoppeld)",
   colleague_first_name: "voornaam van de andere beslisser (founder ↔ CTO), bv. 'Ik heb {{colleague_first_name}} ook even gemaild'",
 };
@@ -26,7 +27,7 @@ export function buildVars(c: Contact, co: Company | null | undefined, hookSnapsh
     colleague_first_name: colleague?.firstName,
     first_name: c.firstName, last_name: c.lastName, company: co?.name, city: c.city ?? co?.city,
     domain: co?.domain?.replace(/^www\./, ""), vibe_hook: c.hook ?? hookSnapshot,
-    mail_finding: co?.mailCheck?.finding, scan_link: scanLink(c.refCode),
+    mail_finding: co?.mailCheck?.finding, trigger: co?.trigger, scan_link: scanLink(c.refCode),
   };
 }
 

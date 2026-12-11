@@ -107,7 +107,7 @@ export async function enrollNextBatch(campaignId: string) {
     const have: Record<string, unknown> = {
       colleague_first_name: colleague?.firstName,
       first_name: contact.firstName, company: company.name, city: contact.city ?? company.city, domain: company.domain,
-      vibe_hook: contact.hook, mail_finding: company.mailCheck?.finding, scan_link: true, last_name: contact.lastName,
+      vibe_hook: contact.hook, mail_finding: company.mailCheck?.finding, trigger: company.trigger, scan_link: true, last_name: contact.lastName,
     };
     const eligible = stats.filter((st) => {
       const v = activeVariants.find((x) => x.id === st.id)!;
