@@ -96,13 +96,14 @@ export async function startVibeCheck(companyId: string, opts: { level: 1 | 2; ag
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret}` },
     body: JSON.stringify({
-      domain, level: opts.level, crmCompanyId: co.id, callbackUrl: crmUrl("/api/webhooks/vibecheck"),
-      consent: { text: consentText, at: new Date().toISOString(), agreementDate: opts.agreementDate, agreementRef: opts.agreementRef ?? null, approvedBy: opts.startedBy, source: "crm" },
+      // Securitycheck stuurt de melding altijd naar zijn eigen CRM_WEBHOOK_URL (geen callbackUrl) en neemt als
+      // toestemmingstijdstip het moment van binnenkomst; tekendatum, offerte en starter staan dus in consent.text.
+      domain, level: opts.level, crmCompanyId: co.id,
+      consent: { text: consentText.slice(0, 2000), agreementDate: opts.agreementDate },
     }),
     cache: "no-store",
   }).catch((e) => { throw new Error(`Securitycheck niet bereikbaar: ${e instanceof Error ? e.message : e}`); });
   const body = await res.json().catch(() => ({})) as { runId?: string; scanUrl?: string; error?: string };
-  if (res.status === 404) throw new Error("Securitycheck heeft de CRM-ingang (/api/crm/scans) nog niet. Start de scan voorlopig in Securitycheck zelf; het rapport komt hier vanzelf binnen.");
   if (res.status === 401 || res.status === 403) throw new Error("Securitycheck weigert de sleutel: staat SECURITYCHECK_SECRET in beide Vercel-projecten op dezelfde waarde?");
   if (!res.ok || !body.runId) throw new Error(`Securitycheck weigerde de scan (${res.status})${body.error ? `: ${body.error}` : ""}`);
 

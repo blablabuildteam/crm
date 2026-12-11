@@ -2,7 +2,7 @@ import { desc, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Card, Table, A, Button, Field } from "@/components/ui";
 import { createTargetGroup, createTargetGroupFromPreset, createListGroup } from "../actions";
-import { PRESETS, PRESET_CATS, CREDITS_PER_COMPANY, COMPANIES_PER_PAGE, type PresetCat } from "@/lib/presets";
+import { PRESETS, PRESET_CATS, CREDITS_PER_COMPANY, type PresetCat } from "@/lib/presets";
 import { ANGLES } from "@/lib/angles";
 
 export const dynamic = "force-dynamic";

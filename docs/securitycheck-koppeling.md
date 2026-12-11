@@ -1,29 +1,30 @@
 # Koppeling CRM ↔ Securitycheck
 
-Securitycheck (`securitycheck-one.vercel.app`) is de scanner voor de betaalde Vibe Check, met de scankit-MCP in een Vercel Sandbox.
-Het CRM praat niet met de MCP: het vraagt Securitycheck een scan te starten en krijgt het resultaat terug.
-Alle scanlogica, scope, proxy en het bewijsspoor blijven in Securitycheck.
+Live op `securitycheck-one.vercel.app` sinds 11 december 2026 (commit `ae1e467`). Gebouwd volgens de spec van het CRM, met een paar afwijkingen die hieronder staan.
 
-```
-CRM  ── POST /api/crm/scans (domein, niveau, toestemming) ──►  Securitycheck ──► scankit (MCP) + verkenners
- ▲                                                                   │
- └────────── POST /api/webhooks/vibecheck (cijfer, kop, aantallen) ──┘
-```
+## Wat het CRM-team nog moet doen
 
-Het CRM laat de knop alleen zien als een bedrijf getekend heeft (fase Vibe check, Voorstel of Gewonnen),
-vraagt de tekendatum, het niveau en een bevestiging, en stuurt dat mee als toestemmingsbewijs.
+1. **CRM opnieuw deployen.** `SECURITYCHECK_SECRET` staat in het Vercel-project `crm` (production en preview), maar een env-wijziging werkt pas na een nieuwe deploy. Een testmelding met de juiste secret gaf op 11 december nog `401`.
+2. **De webhook laten checken op `SECURITYCHECK_SECRET`.** In het project staat ook een `WEBHOOK_SECRET`. Securitycheck stuurt `SECURITYCHECK_SECRET` mee in `x-webhook-secret`.
+3. **Geen `callbackUrl` meer meesturen.** Securitycheck negeert dat veld. De melding gaat altijd naar `https://crm.blablabuild.com/api/webhooks/vibecheck` (env `CRM_WEBHOOK_URL` in Securitycheck).
+4. **`consent.agreementDate` als `JJJJ-MM-DD` sturen**, anders volgt een `400`.
+5. **Dubbele meldingen afvangen op `runId`.** Als het CRM traag of even onbereikbaar is, probeert Securitycheck het opnieuw. Zo kan dezelfde melding twee keer aankomen.
 
-## Gedeeld geheim
+De secret zelf hoeft niemand te kopiëren, want hij staat al in beide projecten. Wie hem toch nodig heeft (bijvoorbeeld om te testen), kan hem bij Jesse opvragen.
 
-Eén waarde, `SECURITYCHECK_SECRET`, in **beide** Vercel-projecten (`crm` en `securitycheck`), voor beide richtingen.
-Maak hem één keer aan (bijv. `openssl rand -base64 32`) en zet hem in beide projecten. Niet via chat of mail delen.
+## Afwijkingen van de spec
 
-## 1. Ingang in Securitycheck: `POST /api/crm/scans`
+- **Callback-URL alleen uit de env.** In de spec stuurde Securitycheck het gedeelde geheim naar de URL die in het verzoek stond. Een bug in het CRM kon de sleutel dan naar een vreemde server sturen.
+- **Tijdstip van toestemming is ons eigen tijdstip.** `consent.at` wordt genegeerd. Als tijdstip geldt het moment waarop het verzoek bij Securitycheck binnenkomt. De tekendatum, de offerte en wie de scan startte horen in `consent.text`, want die tekst wordt als toestemmingsbewijs opgeslagen (maximaal 2000 tekens).
+- **Status staat expliciet in `status`.** `done` heeft altijd een rapport, `failed` nooit. `error` is maximaal 300 tekens.
+- **Een mislukte melding maakt een scan niet kapot.** Als het CRM onbereikbaar blijft, staat de scan gewoon in Securitycheck en krijgt het CRM geen bericht. Per poging wacht Securitycheck maximaal 10 seconden. Redirects worden niet gevolgd.
+- **Domein wordt opgeschoond.** `https://www.acme.nl/pad` wordt `acme.nl`, net als in het formulier.
+- **Niveau 2 mag vanuit het CRM.** Bewust zo besloten. Alles wat geen `2` is, wordt niveau 1.
 
-Verzoek van het CRM:
+## Scan starten: `POST /api/crm/scans`
 
 ```http
-POST /api/crm/scans
+POST https://securitycheck-one.vercel.app/api/crm/scans
 Authorization: Bearer <SECURITYCHECK_SECRET>
 Content-Type: application/json
 
@@ -31,98 +32,66 @@ Content-Type: application/json
   "domain": "acme.nl",
   "level": 1,
   "crmCompanyId": "uuid",
-  "callbackUrl": "https://crm.blablabuild.com/api/webhooks/vibecheck",
   "consent": {
     "text": "Opdracht voor de Vibe Check getekend op 2026-12-09 (offerte 41). De klant gaf toestemming voor niveau 1 (passief) op acme.nl. Gestart door kevin vanuit het CRM.",
-    "at": "2026-12-10T10:00:00Z", "agreementDate": "2026-12-09", "agreementRef": "offerte 41", "approvedBy": "kevin", "source": "crm"
+    "agreementDate": "2026-12-09"
   }
 }
 ```
 
-Antwoord: `200` met `{ "runId": "...", "scanUrl": "https://securitycheck-one.vercel.app/scans/<runId>" }` (scanUrl optioneel).
-Fout: `401` bij een verkeerde sleutel, `400` met `{ "error": "..." }` bij ongeldige invoer. Het CRM toont die tekst.
+Verplicht: `domain`, `consent.text`, `consent.agreementDate`. Optioneel: `level` (1 of 2, standaard 1) en `crmCompanyId` (maximaal 100 tekens, komt terug in de melding). Andere velden (`callbackUrl`, `consent.at`, `agreementRef`, `approvedBy`, `source`) mogen erin staan maar worden genegeerd. Zet wat ertoe doet in `consent.text`.
 
-Voorstel voor `src/app/api/crm/scans/route.ts` (de proxy laat `/api/crm/` door zonder sessie, de route checkt zelf de sleutel):
+Antwoorden:
 
-```ts
-import { timingSafeEqual } from 'node:crypto';
-import { start } from 'workflow/api';
-import { scanWorkflow } from '@/workflows/scan';
-import { loadSettings, defaultModelId, byokForModels } from '@/lib/settings';
+| Status | Body |
+|---|---|
+| `200` | `{ "runId": "...", "scanUrl": "https://securitycheck-one.vercel.app/scans/<runId>" }` |
+| `401` | `unauthorized` (platte tekst): sleutel ontbreekt, is fout of staat niet als `Bearer` |
+| `400` | `{ "error": "Ongeldig domein, bijvoorbeeld blablabuild.com" }` |
+| `400` | `{ "error": "Toestemming ontbreekt: tekst en tekendatum (JJJJ-MM-DD) zijn verplicht" }` |
 
-const DOMAIN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-const ok = (a: string, b?: string) => !!b && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+De `error`-tekst kan het CRM direct tonen. De scan draait met het standaardmodel uit de admin van Securitycheck.
 
-export async function POST(request: Request) {
-  const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
-  if (!ok(token, process.env.SECURITYCHECK_SECRET)) return new Response('unauthorized', { status: 401 });
-  const b = await request.json().catch(() => null);
-  const domain = String(b?.domain ?? '').toLowerCase();
-  if (!DOMAIN.test(domain)) return Response.json({ error: 'ongeldig domein' }, { status: 400 });
-  if (!b?.consent?.text || !b?.consent?.agreementDate) return Response.json({ error: 'toestemming ontbreekt' }, { status: 400 });
-  const settings = await loadSettings();
-  const models = [defaultModelId(settings)];
-  const run = await start(scanWorkflow, [{
-    domain, level: b.level === 2 ? 2 : 1, models,
-    gatewayKey: settings.gatewayKey ?? undefined, byok: byokForModels(settings, models),
-    consent: { text: b.consent.text, at: b.consent.at ?? new Date().toISOString() },
-    crm: { companyId: b.crmCompanyId ?? null, callbackUrl: b.callbackUrl ?? null },
-  }]);
-  return Response.json({ runId: run.runId, scanUrl: `https://securitycheck-one.vercel.app/scans/${run.runId}` });
+## Terugmelding: `POST` naar de CRM-webhook
+
+```http
+POST https://crm.blablabuild.com/api/webhooks/vibecheck
+x-webhook-secret: <SECURITYCHECK_SECRET>
+Content-Type: application/json
+
+{
+  "runId": "wrun_...",
+  "domain": "acme.nl",
+  "level": 1,
+  "crmCompanyId": "uuid",
+  "status": "done",
+  "grade": "C",
+  "headline": "Eén zin met het belangrijkste lek",
+  "counts": { "critical": 0, "high": 1, "medium": 3, "low": 2, "info": 4 },
+  "reportUrl": "https://securitycheck-one.vercel.app/scans/wrun_...",
+  "finishedAt": "2026-12-11T10:30:00.000Z"
 }
 ```
 
-In `src/proxy.ts`: `'/api/crm/scans'` aan `OPEN` toevoegen. In `ScanInput` (scan-types.ts): `crm?: { companyId: string | null; callbackUrl: string | null }`.
-
-## 2. Terugmelding: `POST /api/webhooks/vibecheck` op het CRM
-
-In `src/workflows/scan.ts`, onder `saveScan`:
-
-```ts
-// Meldt de scan aan het CRM: cijfer, kop en aantallen, geen vondsten-details
-async function notifyCrm(runId: string, input: ScanInput, report: Partial<Report> | null, error?: string) {
-  'use step';
-  const url = input.crm?.callbackUrl ?? process.env.CRM_WEBHOOK_URL;
-  if (!url || !process.env.SECURITYCHECK_SECRET) return;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-webhook-secret': process.env.SECURITYCHECK_SECRET },
-    body: JSON.stringify({
-      runId, domain: input.domain, level: input.level, crmCompanyId: input.crm?.companyId ?? undefined,
-      status: error ? 'failed' : 'done', error,
-      grade: report?.grade ?? null, headline: report?.headline ?? null, counts: report?.counts ?? {},
-      reportUrl: `https://securitycheck-one.vercel.app/scans/${runId}`, finishedAt: new Date().toISOString(),
-    }),
-  });
-  if (!res.ok) throw new Error(`CRM ${res.status}`); // de step probeert het opnieuw
-}
-```
-
-En in `scanWorkflow`:
-
-```ts
-    await saveScan(workflowRunId, result);
-    await notifyCrm(workflowRunId, input, result.report as Partial<Report>);
-    return result;
-  } catch (e) {
-    await notifyCrm(workflowRunId, input, null, (e as Error).message);
-    throw e;
-  } finally {
-```
-
-Voor scans die niet uit het CRM komen (formulier, Claude Code-sessie) kan dezelfde melding ook: zet dan `CRM_WEBHOOK_URL` = `https://crm.blablabuild.com/api/webhooks/vibecheck`.
-Het CRM koppelt dan op domein. In `finishManualSession` (manual-session.ts) na `persistScan`, als gewone functie zonder `'use step'`.
-
-## Wat het CRM doet met de melding
-
-- `done`: rapport (cijfer, kop, aantallen, link) op het bedrijf, taken "rapport bespreken" en "hertest binnen 3 maanden", melding in #vibe-check.
-- `failed`: taak "scan mislukt, kijk in Securitycheck" en een melding in #vibe-check.
-- Dezelfde `runId` twee keer maakt geen dubbele taken.
+- `status: "failed"` heeft `grade` en `headline` op `null`, `counts` leeg en een `error` met de reden.
+- `crmCompanyId` ontbreekt bij scans die niet uit het CRM komen (het formulier of een Claude Code-sessie). Koppel die op `domain`.
+- Vondsten zelf gaan nooit naar het CRM. Die staan achter `reportUrl`, en daarvoor moet je inloggen op Securitycheck.
+- Het CRM moet met een `2xx` antwoorden. Al het andere telt als mislukt en wordt bij workflowscans opnieuw geprobeerd.
 
 ## Testen
+
+Webhook van het CRM, na de redeploy:
 
 ```bash
 curl -X POST https://crm.blablabuild.com/api/webhooks/vibecheck \
   -H "Content-Type: application/json" -H "x-webhook-secret: $SECURITYCHECK_SECRET" \
   -d '{"runId":"test-1","domain":"blablabuild.com","level":1,"status":"done","grade":"C","headline":"Testmelding","counts":{"high":1}}'
+```
+
+Ingang van Securitycheck, zonder een scan te starten (geeft `400` op het domein, dus de sleutel klopt):
+
+```bash
+curl -X POST https://securitycheck-one.vercel.app/api/crm/scans \
+  -H "Authorization: Bearer $SECURITYCHECK_SECRET" -H "Content-Type: application/json" \
+  -d '{"domain":"x"}'
 ```
