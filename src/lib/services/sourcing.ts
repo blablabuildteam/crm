@@ -2,9 +2,10 @@ import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import * as apollo from "@/lib/apollo";
 import { refreshSignals } from "./signals";
+import { exclusionReason } from "@/lib/exclusions";
 import { DECISION_MAKER_FILTERS, pickDecisionMakers, roleOf } from "@/lib/roles";
 
-const { companies, contacts, targetGroupMembers, targetGroups } = schema;
+const { companies, contacts, targetGroupMembers, targetGroups, suppressions } = schema;
 
 /**
  * Haalt bedrijven + beslissers uit Apollo op basis van de filters van een doelgroep
@@ -20,6 +21,7 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
   delete (companyFilters as Record<string, unknown>).people;
 
   let companyCount = 0, contactCount = 0, revealed = 0, timedOut = false;
+  const excluded: string[] = [];
   let total = group.apolloTotal, lastPage = group.sourcedPages;
   const groupLabel = group.label ? `groep:${group.label}` : null;
   const started = Date.now();
@@ -37,6 +39,15 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
     const idByOrg = new Map<string, string>();
     const idByName = new Map<string, string>();
     for (const o of organizations) {
+      // Security-/pentestbedrijven nooit binnenhalen (geen credits, geen mail), en het domein blokkeren.
+      const why = exclusionReason(o);
+      if (why) {
+        excluded.push(o.name);
+        const dom = o.primary_domain?.toLowerCase();
+        if (dom && !(await d.select({ id: suppressions.id }).from(suppressions).where(eq(suppressions.domain, dom)).limit(1)).length)
+          await d.insert(suppressions).values({ domain: dom, reason: `uitgesloten: ${why}` });
+        continue;
+      }
       const [row] = await d.insert(companies).values({
         apolloOrgId: o.id, name: o.name, domain: o.primary_domain ?? null, industry: o.industry ?? null,
         employeeCount: o.estimated_num_employees ?? null, country: o.country ?? null, city: o.city ?? null,
@@ -109,5 +120,5 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
     lastPage = page;
     await d.update(targetGroups).set({ sourcedPages: page, apolloTotal: total }).where(eq(targetGroups.id, targetGroupId));
   }
-  return { companyCount, contactCount, revealed, total, lastPage, timedOut };
+  return { companyCount, contactCount, revealed, total, lastPage, timedOut, excluded };
 }

@@ -47,7 +47,7 @@ export async function runSourcing(f: FormData) {
   let q: string;
   try {
     const r = await sourceTargetGroup(id, { pages, reveal: str(f, "reveal") === "on" });
-    q = `bedrijven=${r.companyCount}&contacten=${r.contactCount}&credits=${r.revealed}${r.timedOut ? "&deels=1" : ""}`;
+    q = `bedrijven=${r.companyCount}&contacten=${r.contactCount}&credits=${r.revealed}${r.timedOut ? "&deels=1" : ""}${r.excluded.length ? `&uitgesloten=${encodeURIComponent(r.excluded.slice(0, 10).join(", "))}&nuit=${r.excluded.length}` : ""}`;
   } catch (e) {
     console.error("[sourcing]", e);
     q = `sourcefout=${encodeURIComponent((e instanceof Error ? e.message : String(e)).slice(0, 400))}`;
