@@ -72,7 +72,7 @@ export async function handleReply(input: { contactId: string; text: string; subj
   if (!ev) return null; // al verwerkt
   const ctx = await contactContext(input.contactId);
   const cls = await classifyReply(input.text, { subject: input.subject, companyName: ctx.company?.name });
-  await d.insert(replyClassifications).values({ eventId: ev.id, label: cls.label, confidence: cls.confidence, summary: cls.summary, suggestedNextStep: cls.suggested_next_step });
+  await d.insert(replyClassifications).values({ eventId: ev.id, label: cls.label, confidence: cls.confidence, summary: cls.summary, suggestedNextStep: cls.suggested_next_step, reason: cls.reason === "none" ? null : cls.reason });
   // Afwezig of verkeerde persoon: de collega (founder/CTO) loopt gewoon door. Anders stopt het hele bedrijf.
   if (cls.label === "ooo" || cls.label === "wrong_person") await stopSequence(input.contactId, "replied");
   else await stopCompany(input.contactId, "replied");

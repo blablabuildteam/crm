@@ -1,6 +1,7 @@
 import { desc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Card, PageHeader, Pill, Stat, pct } from "@/components/ui";
+import { Learning } from "./learning";
 import { insightRows, isWarm, DIMENSIONS, groupBy, verdict, MIN_N, type Group } from "@/lib/insights";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,7 @@ export default async function Insights({ searchParams }: PageProps<"/insights">)
   return (
     <>
       <PageHeader eyebrow="Outreach" title="Wat werkt" sub="Alle campagnes bij elkaar, per keuze die je test. Warm = positieve reply, geboekt gesprek of gedane zelfscan." />
+      <Learning message={typeof sp.leren === "string" ? sp.leren : undefined} />
       <form className="flex flex-wrap items-end gap-3 text-sm">
         <label className="block"><span className="mb-1 block text-xs text-muted">Periode</span>
           <select name="periode" defaultValue={String(days)} className="rounded-lg px-3 py-2">{PERIODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>

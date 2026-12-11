@@ -3,6 +3,7 @@ import { db, schema } from "@/db";
 import { syncApollo } from "@/lib/services/sync";
 import { enrollNextBatch } from "@/lib/services/enroll";
 import { safeEqual } from "@/lib/secrets";
+import { runGuardrails, weeklyLearningIfDue } from "@/lib/services/learn";
 
 export const maxDuration = 300;
 
@@ -14,6 +15,9 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const result: Record<string, unknown> = {};
   result.sync = await syncApollo().catch((e) => ({ error: String(e) }));
+  // Eerst de vangrails (pauzeert te veel bounces/afmeldingen), dan pas nieuwe mensen inschrijven.
+  result.guardrails = await runGuardrails().catch((e) => ({ error: String(e) }));
+  result.learning = await weeklyLearningIfDue().catch((e) => ({ error: String(e) }));
   if (url.searchParams.get("enroll") !== "0") {
     const active = await db().select({ id: schema.campaigns.id }).from(schema.campaigns).where(eq(schema.campaigns.status, "active"));
     result.enroll = await Promise.all(active.map((c) => enrollNextBatch(c.id).catch((e) => ({ error: String(e) }))));

@@ -6,6 +6,8 @@ import { Funnel, InlineBar } from "@/components/funnel";
 import { readSession, SESSION_COOKIE } from "@/lib/session";
 import { syncNow } from "./actions";
 import Link from "next/link";
+import { Suspense } from "react";
+import { Coach } from "@/components/coach";
 
 export const dynamic = "force-dynamic";
 
@@ -72,6 +74,7 @@ export default async function Dashboard() {
         title={<>{greet}{user && <>, <span className="vibe-text">{user}</span></>}</>}
         sub={k.meetings7 || k.positive7 ? `Deze week: ${k.positive7} positieve replies en ${k.meetings7} meetings geboekt.` : "Kleine lijst, echte hooks. Dit is je pipeline."}
         right={<form action={syncNow}><Button variant="ghost">↻ Sync met Apollo</Button></form>} />
+      <Suspense fallback={<div className="h-24 animate-pulse rounded-2xl bg-white/[0.03]" />}><Coach /></Suspense>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <div className="col-span-2 lg:col-span-1"><Stat hero label="Meetings" value={k.meetings} sub={`${pct(k.meetings, k.contacted)} van benaderd`} /></div>

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
 import { sourceTargetGroup, parseList } from "@/lib/services/sourcing";
+import { applyLearning, runLearningReport } from "@/lib/services/learn";
 import { enrollNextBatch } from "@/lib/services/enroll";
 import { handleReply, recordEvent, advanceStage, findEnrollment } from "@/lib/services/events";
 import { syncApollo } from "@/lib/services/sync";
@@ -353,4 +354,25 @@ export async function startVibeCheckAction(f: FormData) {
   }
   revalidatePath(`/companies/${id}`);
   redirect(`/companies/${id}?${q}#vibecheck`);
+}
+
+export async function applyLearningAction(f: FormData) {
+  await applyLearning(str(f, "id")!, await currentUser());
+  revalidatePath("/insights");
+}
+
+export async function dismissLearning(f: FormData) {
+  await db().update(schema.learnings).set({ status: "dismissed", decidedBy: await currentUser(), decidedAt: sql`now()` }).where(eq(schema.learnings.id, str(f, "id")!));
+  revalidatePath("/insights");
+}
+
+export async function runLearningNow() {
+  let q = "leren=klaar";
+  try {
+    const r = await runLearningReport({ by: await currentUser() });
+    if ("skipped" in r && r.skipped) q = `leren=${encodeURIComponent(r.skipped)}`;
+  } catch (e) {
+    q = `leren=${encodeURIComponent(`Mislukt: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300))}`;
+  }
+  redirect(`/insights?${q}#leren`);
 }

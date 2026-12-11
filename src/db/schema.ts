@@ -262,8 +262,28 @@ export const replyClassifications = pgTable("reply_classifications", {
   confidence: real("confidence"),
   summary: text("summary"),
   suggestedNextStep: text("suggested_next_step"),
+  /** Waarom niet / waarom later: voor de bezwarenkaart op /insights. */
+  reason: text("reason"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Voorstel uit het leerrapport (Claude of een vangrail). Een mens keurt goed; niets gaat vanzelf live behalve een pauze bij te veel bounces/afmeldingen. */
+export type LearningAction =
+  | { type: "new_variant"; campaignId: string; basedOnVariantId?: string; testedVariable: string; hypothesis: string; name: string; subject: string; body: string }
+  | { type: "pause_variant"; variantId: string }
+  | { type: "note" };
+export const learnings = pgTable("learnings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  kind: text("kind").notNull(), // insight | proposal | guardrail
+  title: text("title").notNull(),
+  detail: text("detail"),
+  evidence: text("evidence"),
+  action: jsonb("action").$type<LearningAction>(),
+  status: text("status").notNull().default("open"), // open | applied | dismissed
+  decidedBy: text("decided_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+}, (t) => [index("learnings_status_idx").on(t.status, t.createdAt)]);
 
 /** Nooit (meer) mailen. Wordt gecontroleerd vóór elke inschrijving. */
 export const suppressions = pgTable("suppressions", {
