@@ -78,3 +78,15 @@ export const TIER_INFO: Record<string, { name: string; offer: string }> = {
   B: { name: "B · zelfscan", offer: "Vraag of je de zelfscan mag sturen (link pas na ja of in opvolging)." },
   C: { name: "C · licht", offer: "Alleen LinkedIn: volgen, reageren, pas berichten als ze reageren." },
 };
+
+/** Wat we zeker weten omdat het bedrijf door het doelgroepfilter kwam (Apollo's bedrijfszoeker geeft het zelf niet terug). */
+export function factsFromFilters(f: Record<string, unknown>) {
+  const ranges = (f.organization_num_employees_ranges as string[] | undefined)?.map((r) => r.split(",").map(Number)) ?? [];
+  const funding = f.latest_funding_date_range as { min?: string } | undefined;
+  return {
+    ...(ranges.length ? { sizeRange: `${Math.min(...ranges.map((r) => r[0]))}-${Math.max(...ranges.map((r) => r[1]))}` } : {}),
+    ...(f.currently_using_any_of_technology_uids ? { stackFilter: true } : {}),
+    ...(funding?.min ? { fundingWithinMonths: Math.round((Date.now() - new Date(funding.min).getTime()) / (30 * 864e5)) } : {}),
+  };
+}
+

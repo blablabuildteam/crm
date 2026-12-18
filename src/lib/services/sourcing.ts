@@ -3,6 +3,7 @@ import { db, schema } from "@/db";
 import type { ListItem } from "@/db/schema";
 import * as apollo from "@/lib/apollo";
 import { refreshSignals } from "./signals";
+import { factsFromFilters } from "@/lib/signals";
 import { exclusionReason } from "@/lib/exclusions";
 import { DECISION_MAKER_FILTERS, pickDecisionMakers, roleOf } from "@/lib/roles";
 
@@ -19,17 +20,6 @@ type Extra = { trigger?: string; triggerUrl?: string; label?: string };
  * Zet Apollo-organisaties in de doelgroep en haalt per bedrijf founder + CTO op (en onthult hun e-mail).
  * Gedeeld door filter-sourcing en lijst-import.
  */
-/** Wat we zeker weten omdat het bedrijf door het doelgroepfilter kwam (Apollo's bedrijfszoeker geeft het zelf niet terug). */
-function factsFromFilters(f: Record<string, unknown>) {
-  const ranges = (f.organization_num_employees_ranges as string[] | undefined)?.map((r) => r.split(",").map(Number)) ?? [];
-  const funding = f.latest_funding_date_range as { min?: string } | undefined;
-  return {
-    ...(ranges.length ? { sizeRange: `${Math.min(...ranges.map((r) => r[0]))}-${Math.max(...ranges.map((r) => r[1]))}` } : {}),
-    ...(f.currently_using_any_of_technology_uids ? { stackFilter: true } : {}),
-    ...(funding?.min ? { fundingWithinMonths: Math.round((Date.now() - new Date(funding.min).getTime()) / (30 * 864e5)) } : {}),
-  };
-}
-
 async function ingestOrgs(group: Group, organizations: apollo.ApolloOrg[], opts: { people?: apollo.PeopleFilters; reveal?: boolean }, extra?: Map<string, Extra>) {
   const d = db();
   const filters = group.apolloFilters ?? {};
@@ -160,7 +150,13 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
   let total = group.apolloTotal, lastPage = group.sourcedPages;
   const started = Date.now();
   // Verder waar de vorige run stopte, zodat elke klik nieuwe bedrijven oplevert.
-  for (let page = group.sourcedPages + 1; page <= group.sourcedPages + (opts.pages ?? 1); page++) {
+  // Groepen van vóór het bijhouden van pagina's: schat de positie uit het aantal bedrijven.
+  let start = group.sourcedPages;
+  if (!start) {
+    const [{ n }] = await d.select({ n: sql<number>`count(*)::int` }).from(targetGroupMembers).where(eq(targetGroupMembers.targetGroupId, targetGroupId));
+    start = Math.floor(n / (opts.perPage ?? 25));
+  }
+  for (let page = start + 1; page <= start + (opts.pages ?? 1); page++) {
     // Vercel stopt de functie na 300 s: begin geen nieuwe pagina als de tijd bijna op is.
     if (Date.now() - started > 200_000) { timedOut = true; break; }
     const { organizations, pagination } = await apollo.searchCompanies(companyFilters, page, opts.perPage ?? 25);

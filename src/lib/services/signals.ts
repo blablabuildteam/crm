@@ -1,22 +1,33 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { roleOf } from "@/lib/roles";
 import { db, schema } from "@/db";
 import { checkMailDomain } from "@/lib/mailcheck";
-import { autoLabels, mergeLabels, scoreCompany } from "@/lib/signals";
+import { autoLabels, mergeLabels, scoreCompany, factsFromFilters } from "@/lib/signals";
 
 const { companies } = schema;
 
 /** Labels en tier opnieuw berekenen (tier alleen als die niet handmatig is gezet). */
 export async function recomputeCompany(id: string) {
   const d = db();
-  const [co] = await d.select().from(companies).where(eq(companies.id, id));
+  let [co] = await d.select().from(companies).where(eq(companies.id, id));
   if (!co) return null;
+  // Bedrijven van vóór de filterfeiten: haal omvang/stack/funding alsnog uit het filter van hun doelgroep.
+  const e = (co.enrichment ?? {}) as Record<string, unknown>;
+  if (!e.sizeRange && !e.stackFilter && !e.fundingWithinMonths) {
+    const groups = await d.select({ f: schema.targetGroups.apolloFilters }).from(schema.targetGroupMembers)
+      .innerJoin(schema.targetGroups, eq(schema.targetGroupMembers.targetGroupId, schema.targetGroups.id)).where(eq(schema.targetGroupMembers.companyId, id));
+    const facts = Object.assign({}, ...groups.map((g) => factsFromFilters(g.f ?? {})));
+    if (Object.keys(facts).length) {
+      [co] = await d.update(companies).set({ enrichment: { ...e, ...facts } }).where(eq(companies.id, id)).returning();
+    }
+  }
   const labels = mergeLabels(co.labels ?? [], autoLabels(co));
   const { tier, reasons } = scoreCompany(co, labels);
   await d.update(companies).set({ labels, tierReasons: reasons, ...(co.tierManual ? {} : { tier }), updatedAt: sql`now()` }).where(eq(companies.id, id));
-  // Rol (founder/CTO) invullen voor contacten die die nog niet hebben
-  for (const c of await d.select().from(schema.contacts).where(and(eq(schema.contacts.companyId, id), isNull(schema.contacts.role)))) {
-    await d.update(schema.contacts).set({ role: roleOf(c.title) }).where(eq(schema.contacts.id, c.id));
+  // Rol (founder/CTO) opnieuw bepalen uit de functietitel (de regels worden af en toe aangescherpt)
+  for (const c of await d.select().from(schema.contacts).where(eq(schema.contacts.companyId, id))) {
+    const role = roleOf(c.title);
+    if (role !== c.role) await d.update(schema.contacts).set({ role }).where(eq(schema.contacts.id, c.id));
   }
   return { labels, tier: co.tierManual ? co.tier : tier };
 }
