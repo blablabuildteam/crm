@@ -21,6 +21,9 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
     co: schema.companies,
     contacts: sql<number>`(select count(*)::int from contacts c where c.company_id = ${schema.companies.id})`,
     verified: sql<number>`(select count(*)::int from contacts c where c.company_id = ${schema.companies.id} and c.email_status = 'verified')`,
+    founder: sql<boolean>`exists (select 1 from contacts c where c.company_id = ${schema.companies.id} and c.role in ('founder','founder_tech'))`,
+    tech: sql<boolean>`exists (select 1 from contacts c where c.company_id = ${schema.companies.id} and c.role in ('tech','founder_tech'))`,
+    linkedin: sql<boolean>`exists (select 1 from contacts c where c.company_id = ${schema.companies.id} and c.linkedin_url is not null)`,
   }).from(schema.targetGroupMembers).innerJoin(schema.companies, eq(schema.targetGroupMembers.companyId, schema.companies.id))
     .where(eq(schema.targetGroupMembers.targetGroupId, id)).limit(500),
   ]);
@@ -102,6 +105,20 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
         <form action={appendToList} className="mt-3 space-y-2"><input type="hidden" name="targetGroupId" value={id} />
           <Field label="Regels toevoegen (naam of domein ; haakje ; link)" name="list" textarea /><Button variant="ghost">Toevoegen</Button></form>
       </Card>}
+      {rows.length > 0 && (() => {
+        const ready = rows.filter((r) => r.verified > 0).length;
+        const q = [
+          ["Bedrijven", rows.length, ""],
+          ["Met domein", rows.filter((r) => r.co.domain).length, "nodig voor mailcheck en scan"],
+          ["Founder/CEO gevonden", rows.filter((r) => r.founder).length, ""],
+          ["CTO/tech gevonden", rows.filter((r) => r.tech).length, ""],
+          ["Geverifieerd e-mailadres", ready, "alleen deze worden gemaild"],
+          ["LinkedIn-profiel", rows.filter((r) => r.linkedin).length, "voor de LinkedIn-stappen"],
+        ] as const;
+        return <Card title="Datakwaliteit" right={<span className="text-xs text-faint">{ready} van {rows.length} bedrijven klaar om te mailen</span>}>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-6">{q.map(([l, v, sub]) => <Stat key={l} label={l} value={`${v}`} sub={l === "Bedrijven" ? "" : `${Math.round((Number(v) / rows.length) * 100)}%${sub ? ` · ${sub}` : ""}`} />)}</div>
+        </Card>;
+      })()}
       <Card title={`Bedrijven (${rows.length})`}>
         <Table head={["Bedrijf", "Tier", "Labels", "FTE", "Contacten", "Geverifieerd", "Fase"]}
           rows={[...rows].sort((a, b) => (a.co.tier ?? "Z").localeCompare(b.co.tier ?? "Z")).map(({ co, contacts, verified }) => [<A key="a" href={`/companies/${co.id}`}>{co.name}</A>,
