@@ -322,7 +322,7 @@ export async function saveCompanySegment(f: FormData) {
   const id = str(f, "companyId")!;
   const tier = str(f, "tier");
   const labels = (str(f, "labels") ?? "").split(",").map((l) => l.trim().toLowerCase()).filter(Boolean);
-  const own = labels.filter((l) => !["stack:", "mail:", "trigger:", "size:", "scan:", "funding:"].some((p) => l.startsWith(p)));
+  const own = labels.filter((l) => !["stack:", "mail:", "trigger:", "size:", "scan:", "funding:", "sector:", "securitytxt:"].some((p) => l.startsWith(p)));
   await db().update(schema.companies).set({ labels: own, tierManual: !!tier && tier !== "auto", ...(tier && tier !== "auto" ? { tier } : {}) }).where(eq(schema.companies.id, id));
   await recomputeCompany(id);
   revalidatePath(`/companies/${id}`);

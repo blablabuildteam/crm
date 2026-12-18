@@ -30,6 +30,13 @@ export const ANGLES: Record<string, { name: string; pain: string; who: string; t
     trigger: "mail:spoofbaar (automatische DNS-check)",
     example: "Op dit moment kan iedereen mail versturen die van @acme.nl lijkt te komen: {{mail_finding}}. Zal ik je de twee DNS-regels sturen?",
   },
+  geen_meldpunt: {
+    name: "Waar meld je een lek?",
+    pain: "Geen (geldige) security.txt: wie een lek in de app vindt, weet niet waar die het kan melden. Het NCSC raadt het aan; investeerders en grote klanten letten erop.",
+    who: "CTO, founder",
+    trigger: "securitytxt:ontbreekt / verlopen (publiek bestand, RFC 9116)",
+    example: "Kleine check: {{securitytxt_finding}}. Zal ik je een voorbeeld sturen dat je zo kunt plaatsen?",
+  },
   data_gevoelig: {
     name: "Gevoelige data, kleine club",
     pain: "Klant-, patiënt- of financiële data in een eigen tool, zonder security-team.",

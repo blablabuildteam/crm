@@ -99,6 +99,17 @@ export default async function Company({ params, searchParams }: PageProps<"/comp
               </div>)}
           </Card>
 
+          <Card title="security.txt (waar meld je een lek?)">
+            {!co.securityTxt ? <p className="text-sm text-muted">Wordt bij de volgende signaal-check opgehaald. Alleen het publieke bestand /.well-known/security.txt (RFC 9116), verder niets van hun site.</p> : (
+              <div className="space-y-2 text-sm">
+                <div className="flex items-center gap-2"><Pill tone={co.securityTxt.status === "ok" ? "good" : co.securityTxt.status === "onbekend" ? "neutral" : "warn"}>{co.securityTxt.status}</Pill>
+                  <span className="text-xs text-faint">{new Date(co.securityTxt.checkedAt).toLocaleDateString("nl-NL")}{co.securityTxt.url && <> · <a className="underline" href={co.securityTxt.url} target="_blank" rel="noreferrer">bekijk</a></>}</span></div>
+                {co.securityTxt.finding && <p className="rounded-lg bg-white/[0.03] p-2 text-xs"><span className="text-faint">{"{{securitytxt_finding}}"} =</span> {co.securityTxt.finding}</p>}
+                {co.securityTxt.contact.length > 0 && <KV items={[["Contact", <span key="c" className="break-all text-xs">{co.securityTxt.contact.join(", ")}</span>], ["Geldig tot", co.securityTxt.expires ?? "–"], ["Beleid", co.securityTxt.policy ?? "–"]]} />}
+                {co.securityTxt.contact.length > 0 && <p className="text-xs text-faint">Dit adres is voor het melden van lekken, niet voor sales: niet in een sequence zetten.</p>}
+              </div>)}
+          </Card>
+
           <div id="vibecheck" /><Card title="🛡️ Vibe Check" right={co.vibeCheckAt ? <span className="text-xs text-faint">{co.vibeCheckAt.toLocaleString("nl-NL", { dateStyle: "medium" })}</span> : null}>
             <div className="space-y-3 text-sm">
               {co.vibeCheck && (

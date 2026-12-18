@@ -81,4 +81,18 @@ export const STARTER_VARIANTS: StarterVariant[] = [
       breakup,
     ],
   },
+  {
+    key: "E", name: "security.txt · waar meld je een lek?", format: "bad_review", angle: "geen_meldpunt", offer: "fix",
+    roles: ["tech", "founder_tech"], tiers: [], testedVariable: "angle",
+    hypothesis: "Een ontbrekende of verlopen security.txt is concreet, controleerbaar en raakt precies de vibe check: werkt beter bij de CTO dan een algemene vraag.",
+    subject: "lek melden bij {{company}}?",
+    steps: [
+      visit,
+      { channel: "email", delayDays: 1, body: "Hoi {{first_name}},\n\nKleine check: {{securitytxt_finding}}.\n\nDat is een bestandje van een paar regels op jullie domein (security.txt, het NCSC raadt het aan). Zal ik je een voorbeeld sturen dat je zo kunt plaatsen?" },
+      connect,
+      { channel: "email", delayDays: 3, body: "{{first_name}}, zal ik hem gewoon sturen? Vijf minuten werk.\n\nEn als je wilt weten wat iemand die gaat zoeken als eerste vindt in jullie app: daar doen we de vibe check voor." },
+      dmScan,
+      breakup,
+    ],
+  },
 ];

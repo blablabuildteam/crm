@@ -22,6 +22,14 @@ export const eventTypeEnum = pgEnum("event_type", [
   "vibe_check_started", "vibe_check_report",
 ]);
 
+/** security.txt (RFC 9116): waar meld je een lek? Eén publiek bestand, bedoeld om gelezen te worden. */
+export type SecurityTxt = {
+  status: "ok" | "verlopen" | "ontbreekt" | "ongeldig" | "onbekend";
+  url: string | null; contact: string[]; expires: string | null; policy: string | null;
+  encryption: string | null; hiring: string | null; languages: string | null; canonical: string | null;
+  issues: string[]; finding: string | null; checkedAt: string;
+};
+
 export type MailCheck = {
   provider: "google" | "microsoft" | "other" | "none";
   spf: string | null; dmarc: string | null; dmarcPolicy: string | null;
@@ -79,6 +87,7 @@ export const companies = pgTable("companies", {
   labels: text("labels").array().notNull().default([]),
   /** Publieke DNS-check (SPF/DMARC/MX). Geen request naar de website zelf. */
   mailCheck: jsonb("mail_check").$type<MailCheck>(),
+  securityTxt: jsonb("security_txt").$type<SecurityTxt>(),
   /** Uitkomst van de zelfscan (via MCP-webhook). */
   scan: jsonb("scan").$type<ScanResult>(),
   scanAt: timestamp("scan_at", { withTimezone: true }),

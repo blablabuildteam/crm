@@ -47,9 +47,10 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
       {!done && rows.length === 0 && typeof sp.sourcefout !== "string" && <div className="rounded-xl border border-line bg-panel px-4 py-3 text-sm">Deze groep is nog leeg. Klik hieronder op <b>Sourcen</b> om de eerste {COMPANIES_PER_PAGE} bedrijven en hun beslissers uit Apollo te halen (± 1 minuut per 25 bedrijven).</div>}
       {typeof sp.uitgesloten === "string" && <div className="rounded-xl border border-line bg-panel px-4 py-3 text-sm">⛔ {String(sp.nuit)} security-/pentestbedrijf(en) overgeslagen en geblokkeerd: {sp.uitgesloten}.</div>}
       {done && <div className="rounded-xl border border-line bg-panel px-4 py-3 text-sm">✓ Gesourcet: <b>{String(sp.bedrijven)}</b> bedrijven, <b>{String(sp.contacten)}</b> beslissers, <b>{String(sp.credits)}</b> e-mailadressen onthuld (≈ credits). {sp.deels ? " De tijd per klik was op, klik nog eens om verder te gaan." : " Volgende stap: campagne aanmaken hieronder."}</div>}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
         {["A", "B", "C"].map((t) => <Stat key={t} label={TIER_INFO[t].name} value={rows.filter((r) => r.co.tier === t).length} sub={TIER_INFO[t].offer.split(".")[0]} />)}
         <Stat label="Domein spoofbaar" value={rows.filter((r) => r.co.mailCheck?.verdict === "spoofbaar").length} sub="{{mail_finding}} beschikbaar" />
+        <Stat label="Geen geldige security.txt" value={rows.filter((r) => r.co.securityTxt && !["ok", "onbekend"].includes(r.co.securityTxt.status)).length} sub={`{{securitytxt_finding}} · ${rows.filter((r) => !r.co.securityTxt).length} nog niet gecheckt`} />
         <div className="flex items-center"><form action={refreshSignalsAction}><input type="hidden" name="targetGroupId" value={id} /><Button variant="ghost">↻ Signalen verversen</Button></form></div>
       </div>
       <div className="grid gap-6 md:grid-cols-2">
@@ -91,7 +92,7 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
                 {boxes.map((m) => <option key={m.id} value={m.id}>{m.email}</option>)}
               </select></label>
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="starter" defaultChecked className="mt-1" />
-              <span>Met startpakket: 4 kant-en-klare varianten (founder, mailcheck, CTO zonder en CTO mét link in de eerste mail), elk met mail + LinkedIn in 6 stappen. Aan te passen in de campagne.</span></label>
+              <span>Met startpakket: 5 kant-en-klare varianten (founder, mailcheck, CTO zonder en CTO mét link in de eerste mail, en security.txt), elk met mail + LinkedIn in 6 stappen. Aan te passen in de campagne.</span></label>
             <Button>Campagne aanmaken</Button>
           </form>
         </Card>

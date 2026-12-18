@@ -11,7 +11,7 @@ export const STACKS: Record<string, RegExp> = {
   stripe: /stripe/i, aws: /amazon web services|aws/i, flutterflow: /flutterflow/i, retool: /retool/i,
 };
 const APP_STACKS = ["modern", "vercel", "nextjs", "supabase", "firebase", "netlify", "bubble", "lovable", "replit", "flutterflow", "retool", "render", "railway", "heroku", "auth0"];
-export const AUTO_PREFIXES = ["stack:", "mail:", "trigger:", "size:", "scan:", "funding:", "sector:"];
+export const AUTO_PREFIXES = ["stack:", "mail:", "trigger:", "size:", "scan:", "funding:", "sector:", "securitytxt:"];
 /** Sector uit Apollo-keywords + industry: zo zie je per bedrijf welk sectorbericht past, ongeacht via welke groep het binnenkwam. */
 export const SECTORS: Record<string, RegExp> = {
   ai: /artificial intelligence|machine learning|generative ai|\bllm\b|^ai$/i,
@@ -34,6 +34,7 @@ export function autoLabels(co: Company): string[] {
   const words = [...(e.keywords ?? []), co.industry ?? ""].filter(Boolean);
   for (const [k, re] of Object.entries(SECTORS)) if (words.some((w) => re.test(w))) out.add(`sector:${k}`);
   if (co.mailCheck && co.mailCheck.verdict !== "onbekend") out.add(`mail:${co.mailCheck.verdict}`);
+  if (co.securityTxt && co.securityTxt.status !== "onbekend") out.add(`securitytxt:${co.securityTxt.status}`);
   if (co.triggerType) out.add(`trigger:${co.triggerType}`);
   if (e.lastFundingDate && Date.now() - new Date(e.lastFundingDate).getTime() < 365 * 864e5) out.add("funding:recent");
   else if (e.fundingWithinMonths) out.add(`funding:<${e.fundingWithinMonths}m`);
@@ -63,6 +64,7 @@ export function scoreCompany(co: Company, labels: string[]) {
   if (co.trigger) { s += 2; reasons.push("+2 gecheckte trigger: waarom nu"); }
   if (labels.includes("funding:recent")) { s += 1; reasons.push("+1 funding < 12 mnd (due diligence)"); }
   else if (labels.some((l) => l.startsWith("funding:<"))) { s += 1; reasons.push("+1 recente funding volgens Apollo-filter (due diligence)"); }
+  if (labels.some((l) => ["securitytxt:ontbreekt", "securitytxt:verlopen", "securitytxt:ongeldig"].includes(l))) { s += 1; reasons.push("+1 geen (geldige) security.txt: concreet haakje, nergens om een lek te melden"); }
   if (labels.includes("mail:spoofbaar")) { s += 1; reasons.push("+1 domein spoofbaar (aantoonbaar, concreet haakje)"); }
   if (co.scanAt) { s += 4; reasons.push("+4 deed de zelfscan"); }
   const tier = s >= 6 ? "A" : s >= 3 ? "B" : "C";

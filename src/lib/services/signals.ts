@@ -2,6 +2,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { roleOf } from "@/lib/roles";
 import { db, schema } from "@/db";
 import { checkMailDomain } from "@/lib/mailcheck";
+import { checkSecurityTxt } from "@/lib/securitytxt";
 import { autoLabels, mergeLabels, scoreCompany, factsFromFilters } from "@/lib/signals";
 
 const { companies } = schema;
@@ -48,6 +49,11 @@ export async function refreshSignals(ids: string[], opts: { force?: boolean } = 
           await d.update(companies).set({ mailCheck }).where(eq(companies.id, co.id));
           checked++;
         } catch (e) { console.error("[signals] dns", co.domain, e); }
+      }
+      const txtStale = !co.securityTxt || Date.now() - new Date(co.securityTxt.checkedAt).getTime() > 14 * 864e5;
+      if (co.domain && (opts.force || txtStale)) {
+        const securityTxt = await checkSecurityTxt(co.domain).catch(() => null);
+        if (securityTxt) await d.update(companies).set({ securityTxt }).where(eq(companies.id, co.id));
       }
       await recomputeCompany(co.id);
     }
