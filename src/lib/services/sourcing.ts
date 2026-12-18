@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { ListItem } from "@/db/schema";
 import * as apollo from "@/lib/apollo";
@@ -19,9 +19,21 @@ type Extra = { trigger?: string; triggerUrl?: string; label?: string };
  * Zet Apollo-organisaties in de doelgroep en haalt per bedrijf founder + CTO op (en onthult hun e-mail).
  * Gedeeld door filter-sourcing en lijst-import.
  */
+/** Wat we zeker weten omdat het bedrijf door het doelgroepfilter kwam (Apollo's bedrijfszoeker geeft het zelf niet terug). */
+function factsFromFilters(f: Record<string, unknown>) {
+  const ranges = (f.organization_num_employees_ranges as string[] | undefined)?.map((r) => r.split(",").map(Number)) ?? [];
+  const funding = f.latest_funding_date_range as { min?: string } | undefined;
+  return {
+    ...(ranges.length ? { sizeRange: `${Math.min(...ranges.map((r) => r[0]))}-${Math.max(...ranges.map((r) => r[1]))}` } : {}),
+    ...(f.currently_using_any_of_technology_uids ? { stackFilter: true } : {}),
+    ...(funding?.min ? { fundingWithinMonths: Math.round((Date.now() - new Date(funding.min).getTime()) / (30 * 864e5)) } : {}),
+  };
+}
+
 async function ingestOrgs(group: Group, organizations: apollo.ApolloOrg[], opts: { people?: apollo.PeopleFilters; reveal?: boolean }, extra?: Map<string, Extra>) {
   const d = db();
   const filters = group.apolloFilters ?? {};
+  const facts = factsFromFilters(filters);
   const peopleFilters: apollo.PeopleFilters = opts.people ?? (filters.people as apollo.PeopleFilters) ?? DECISION_MAKER_FILTERS;
   const groupLabel = group.label ? `groep:${group.label}` : null;
   let companyCount = 0, contactCount = 0, revealed = 0;
@@ -48,7 +60,7 @@ async function ingestOrgs(group: Group, organizations: apollo.ApolloOrg[], opts:
         description: o.short_description, keywords: o.keywords?.slice(0, 20),
         tech: (o.technology_names ?? o.current_technologies?.map((t) => t.name))?.slice(0, 25),
         founded: o.founded_year, revenue: o.annual_revenue_printed, funding: o.total_funding_printed,
-        fundingStage: o.latest_funding_stage, lastFundingDate: o.latest_funding_round_date, website: o.website_url,
+        fundingStage: o.latest_funding_stage, lastFundingDate: o.latest_funding_round_date, website: o.website_url, ...facts,
       },
     }).onConflictDoUpdate({
       target: companies.apolloOrgId,
@@ -57,7 +69,7 @@ async function ingestOrgs(group: Group, organizations: apollo.ApolloOrg[], opts:
         ...(x?.trigger ? { trigger: x.trigger, triggerType: "media", triggerUrl: x.triggerUrl ?? null } : {}),
         enrichment: sql`coalesce(${companies.enrichment}, '{}'::jsonb) || ${JSON.stringify({
           tech: (o.technology_names ?? o.current_technologies?.map((t) => t.name))?.slice(0, 25),
-          funding: o.total_funding_printed, fundingStage: o.latest_funding_stage, lastFundingDate: o.latest_funding_round_date,
+          funding: o.total_funding_printed, fundingStage: o.latest_funding_stage, lastFundingDate: o.latest_funding_round_date, ...facts,
         })}::jsonb`,
       },
     }).returning({ id: companies.id });
@@ -85,14 +97,33 @@ async function ingestOrgs(group: Group, organizations: apollo.ApolloOrg[], opts:
   const perCompany = new Map<string, apollo.ApolloPerson[]>();
   for (const p of found) { const k = orgKey(p); if (k) perCompany.set(k, [...(perCompany.get(k) ?? []), p]); }
   const chosen = [...perCompany.values()].flatMap((list) => pickDecisionMakers(list));
-  const enriched = opts.reveal === false ? chosen : await apollo.enrichPeople(chosen.map((p) => p.id));
+  // Wie al met e-mail in het CRM staat, niet opnieuw onthullen (scheelt credits bij een tweede doelgroep of opnieuw sourcen).
+  const have = chosen.length ? new Set((await d.select({ id: contacts.apolloPersonId }).from(contacts)
+    .where(and(inArray(contacts.apolloPersonId, chosen.map((p) => p.id)), isNotNull(contacts.email)))).map((x) => x.id)) : new Set<string | null>();
+  const toReveal = chosen.filter((p) => !have.has(p.id));
+  const enriched = opts.reveal === false ? toReveal : await apollo.enrichPeople(toReveal.map((p) => p.id));
   if (opts.reveal !== false) revealed += enriched.filter((p) => p.email).length;
   const chosenCompany = new Map(chosen.map((p) => [p.id, orgKey(p)]));
+  const filled = new Set<string>();
   for (const p of enriched) {
     // api_search geeft geen organization_id terug (alleen de naam); bulk_match wel.
     const companyId = chosenCompany.get(p.id) || idByOrg.get(p.organization_id ?? p.organization?.id ?? "")
       || idByName.get((p.organization?.name ?? "").trim().toLowerCase()) || null;
     if (!companyId) continue;
+    // bulk_match levert het volledige bedrijfsprofiel mee: gratis aanvullen wat de bedrijfszoeker niet gaf.
+    const o = p.organization;
+    if (o && !filled.has(companyId) && (o.estimated_num_employees || o.industry || o.keywords?.length)) {
+      filled.add(companyId);
+      await d.update(companies).set({
+        employeeCount: o.estimated_num_employees ?? null, industry: o.industry ?? null, city: o.city ?? null, country: o.country ?? null,
+        enrichment: sql`coalesce(${companies.enrichment}, '{}'::jsonb) || ${JSON.stringify(Object.fromEntries(Object.entries({
+          description: o.short_description, keywords: o.keywords?.slice(0, 20),
+          tech: (o.technology_names ?? o.current_technologies?.map((t) => t.name))?.slice(0, 25),
+          founded: o.founded_year, revenue: o.annual_revenue_printed, funding: o.total_funding_printed,
+          fundingStage: o.latest_funding_stage, lastFundingDate: o.latest_funding_round_date,
+        }).filter(([, v]) => v != null && !(Array.isArray(v) && !v.length))))}::jsonb`,
+      }).where(eq(companies.id, companyId));
+    }
     const apolloData = { headline: p.headline, departments: p.departments, subdepartments: p.subdepartments, twitter: p.twitter_url, photo: p.photo_url, history: p.employment_history?.slice(0, 5) };
     await d.insert(contacts).values({
       companyId, apolloPersonId: p.id, firstName: p.first_name ?? null, lastName: p.last_name ?? null,

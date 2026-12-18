@@ -1,7 +1,8 @@
 import type { schema } from "@/db";
 
 type Company = typeof schema.companies.$inferSelect;
-type Enrichment = { tech?: string[]; keywords?: string[]; lastFundingDate?: string };
+/** sizeRange/stackFilter/fundingWithinMonths komen uit de Apollo-filters van de doelgroep: Apollo's bedrijfszoeker geeft die velden niet terug, maar het bedrijf voldeed er wel aan. */
+type Enrichment = { tech?: string[]; keywords?: string[]; lastFundingDate?: string; sizeRange?: string; stackFilter?: boolean; fundingWithinMonths?: number };
 
 /** Moderne app-stacks: snel te bouwen (vaak met AI), en precies waar de vibe check lekken vindt. */
 export const STACKS: Record<string, RegExp> = {
@@ -9,7 +10,7 @@ export const STACKS: Record<string, RegExp> = {
   react: /^react/i, bubble: /bubble/i, webflow: /webflow/i, lovable: /lovable/i, replit: /replit/i, heroku: /heroku/i, render: /^render/i, railway: /railway/i, auth0: /auth0/i,
   stripe: /stripe/i, aws: /amazon web services|aws/i, flutterflow: /flutterflow/i, retool: /retool/i,
 };
-const APP_STACKS = ["vercel", "nextjs", "supabase", "firebase", "netlify", "bubble", "lovable", "replit", "flutterflow", "retool", "render", "railway", "heroku", "auth0"];
+const APP_STACKS = ["modern", "vercel", "nextjs", "supabase", "firebase", "netlify", "bubble", "lovable", "replit", "flutterflow", "retool", "render", "railway", "heroku", "auth0"];
 export const AUTO_PREFIXES = ["stack:", "mail:", "trigger:", "size:", "scan:", "funding:", "sector:"];
 /** Sector uit Apollo-keywords + industry: zo zie je per bedrijf welk sectorbericht past, ongeacht via welke groep het binnenkwam. */
 export const SECTORS: Record<string, RegExp> = {
@@ -35,6 +36,8 @@ export function autoLabels(co: Company): string[] {
   if (co.mailCheck && co.mailCheck.verdict !== "onbekend") out.add(`mail:${co.mailCheck.verdict}`);
   if (co.triggerType) out.add(`trigger:${co.triggerType}`);
   if (e.lastFundingDate && Date.now() - new Date(e.lastFundingDate).getTime() < 365 * 864e5) out.add("funding:recent");
+  else if (e.fundingWithinMonths) out.add(`funding:<${e.fundingWithinMonths}m`);
+  if (e.stackFilter && !(e.tech ?? []).length) out.add("stack:modern");
   const n = co.employeeCount ?? 0;
   if (n) out.add(`size:${n < 10 ? "1-9" : n <= 50 ? "10-50" : n <= 200 ? "51-200" : n <= 500 ? "201-500" : "500+"}`);
   if (co.scanAt) out.add("scan:gedaan");
@@ -48,7 +51,10 @@ export function autoLabels(co: Company): string[] {
 export function scoreCompany(co: Company, labels: string[]) {
   const reasons: string[] = [];
   let s = 0;
-  const n = co.employeeCount ?? 0;
+  const e = (co.enrichment ?? {}) as Enrichment;
+  // Geen exact aantal? Dan de bandbreedte uit het doelgroepfilter (bv. "11-200").
+  const [lo, hi] = (e.sizeRange ?? "").split("-").map(Number);
+  const n = co.employeeCount ?? (lo && hi && hi <= 200 ? 50 : lo && hi && hi <= 500 ? 300 : 0);
   if (n >= 10 && n <= 200) { s += 2; reasons.push("+2 omvang 10–200 fte (budget, beslisser bereikbaar)"); }
   else if (n > 200 && n <= 500) { s += 1; reasons.push("+1 omvang 201–500 fte"); }
   else if (n > 0 && n < 10) { reasons.push("0 kleiner dan 10 fte (budget voor €4k twijfelachtig)"); }
@@ -56,6 +62,7 @@ export function scoreCompany(co: Company, labels: string[]) {
   if (labels.includes("stack:stripe")) { s += 1; reasons.push("+1 verwerkt betalingen (Stripe)"); }
   if (co.trigger) { s += 2; reasons.push("+2 gecheckte trigger: waarom nu"); }
   if (labels.includes("funding:recent")) { s += 1; reasons.push("+1 funding < 12 mnd (due diligence)"); }
+  else if (labels.some((l) => l.startsWith("funding:<"))) { s += 1; reasons.push("+1 recente funding volgens Apollo-filter (due diligence)"); }
   if (labels.includes("mail:spoofbaar")) { s += 1; reasons.push("+1 domein spoofbaar (aantoonbaar, concreet haakje)"); }
   if (co.scanAt) { s += 4; reasons.push("+4 deed de zelfscan"); }
   const tier = s >= 6 ? "A" : s >= 3 ? "B" : "C";

@@ -8,12 +8,15 @@ export type Role = "founder" | "tech" | "founder_tech" | "other";
 
 const TECH: [RegExp, number][] = [
   [/\b(cto|chief technology|chief technical)\b/i, 100], [/\b(technical director|technisch directeur)\b/i, 90],
-  [/\b(vp|head|director|hoofd)\b.*\b(engineering|technology|tech|development|software|it|product)\b/i, 80],
+  [/\b(vp|head|director|hoofd)\b.*\b(engineering|technology|tech|software|it|product)\b/i, 80],
+  [/\b(vp|head|director|hoofd)\b.*\b(?<!business )development\b/i, 80],
   [/\b(lead|principal|staff)\b.*\b(developer|engineer|architect)\b/i, 60], [/\b(tech lead|it manager|it-manager)\b/i, 55],
 ];
 const FOUNDER: [RegExp, number][] = [
   [/\b(ceo|chief executive|algemeen directeur|managing director)\b/i, 100], [/\bfounder|oprichter\b/i, 90],
-  [/\b(owner|eigenaar|directeur|director|partner)\b/i, 60], [/\b(coo|chief operating)\b/i, 50],
+  // Alleen een kale "Director"/"Directeur" of eigenaar telt; "Content Director" of "Creative Director" niet.
+  [/\b(owner|eigenaar|general manager|algemeen manager|managing partner|founding partner)\b/i, 60],
+  [/^\s*(director|directeur|statutair directeur|partner)\s*$/i, 60], [/\b(coo|chief operating)\b/i, 50],
 ];
 const score = (rules: [RegExp, number][], title: string) => Math.max(0, ...rules.filter(([re]) => re.test(title)).map(([, s]) => s));
 
