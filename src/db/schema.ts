@@ -19,7 +19,7 @@ export const eventTypeEnum = pgEnum("event_type", [
   "unsubscribed", "spam_complaint", "positive_reply", "negative_reply",
   "ooo", "meeting_booked", "note", "stage_change",
   "linkedin_visit", "linkedin_request", "linkedin_connected", "linkedin_message", "linkedin_reply", "scan_completed",
-  "vibe_check_started", "vibe_check_report",
+  "vibe_check_started", "vibe_check_report", "website_request",
 ]);
 
 /** security.txt (RFC 9116): waar meld je een lek? Eén publiek bestand, bedoeld om gelezen te worden. */
@@ -28,6 +28,14 @@ export type SecurityTxt = {
   url: string | null; contact: string[]; expires: string | null; policy: string | null;
   encryption: string | null; hiring: string | null; languages: string | null; canonical: string | null;
   issues: string[]; finding: string | null; checkedAt: string;
+};
+
+/** Aanvraag via blablabuild.com/vibe-check: een gesprek, of een gratis pre-scan met toestemming (bewijs: tijd, IP, versie van de tekst). */
+export type WebsiteRequest = {
+  leadId: string; kind: "call" | "prescan"; at: string; name: string; email: string; role?: string | null; message?: string | null;
+  domain?: string | null; domainMatch?: boolean | null; consentAt?: string | null; consentIp?: string | null; consentVersion?: string | null;
+  built?: string | null; data?: string | null; stage?: string | null; risk?: string | null; ref?: string | null;
+  ownershipVerifiedBy?: string | null;
 };
 
 export type MailCheck = {
@@ -88,6 +96,7 @@ export const companies = pgTable("companies", {
   /** Publieke DNS-check (SPF/DMARC/MX). Geen request naar de website zelf. */
   mailCheck: jsonb("mail_check").$type<MailCheck>(),
   securityTxt: jsonb("security_txt").$type<SecurityTxt>(),
+  websiteRequest: jsonb("website_request").$type<WebsiteRequest>(),
   /** Uitkomst van de zelfscan (via MCP-webhook). */
   scan: jsonb("scan").$type<ScanResult>(),
   scanAt: timestamp("scan_at", { withTimezone: true }),

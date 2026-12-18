@@ -13,7 +13,7 @@ export const VARS: Record<string, string> = {
   mail_finding: "uitkomst DNS-mailcheck, bv. 'jullie DMARC staat op p=none en SPF mist Google Workspace' (alleen als er iets mis is)",
   securitytxt_finding: "uitkomst security.txt-check, bv. 'acme.nl heeft geen security.txt, dus wie een lek vindt, weet niet waar die het kan melden' (alleen als hij ontbreekt of verlopen is)",
   trigger: "het haakje bij het bedrijf, bv. 'Philip was te gast in Dutch Dragons #97' (uit een lijst-doelgroep)",
-  scan_link: "persoonlijke zelfscan-link met ?ref= (scan wordt aan dit contact gekoppeld)",
+  scan_link: "persoonlijke link naar de gratis pre-scan (blablabuild.com/vibe-check?ref=…); de aanvraag wordt aan dit contact gekoppeld",
   colleague_first_name: "voornaam van de andere beslisser (founder ↔ CTO), bv. 'Ik heb {{colleague_first_name}} ook even gemaild'",
 };
 

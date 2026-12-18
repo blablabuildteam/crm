@@ -55,7 +55,7 @@ export const ANGLES: Record<string, { name: string; pain: string; who: string; t
 
 export const OFFERS: Record<string, { name: string; how: string }> = {
   vraag: { name: "Vraag om een reply", how: "Geen link, geen aanbod: alleen een vraag. Een 'ja' is een warme lead." },
-  zelfscan: { name: "Zelfscan", how: "Vraag of je de link mag sturen; de link ({{scan_link}}) pas in een opvolging of DM." },
+  zelfscan: { name: "Gratis pre-scan", how: "Vraag of je de link mag sturen; de link ({{scan_link}}, aanvraagformulier op blablabuild.com/vibe-check) pas in een opvolging of DM. Rapport binnen een werkdag." },
   prescan: { name: "Pre-scan na ja", how: "Bied aan om (met toestemming) één ding te checken en terug te koppelen. Alleen tier A." },
   fix: { name: "Gratis fix", how: "Geef iets weg (bv. de DNS-regels). Daarna pas de vibe check." },
   partner: { name: "Partner/white-label", how: "Eén project gratis of met korting checken, daarna vaste afspraak." },

@@ -17,7 +17,7 @@ const connect: StarterStep = {
 };
 const dmScan: StarterStep = {
   channel: "linkedin_dm", delayDays: 2,
-  body: "Hoi {{first_name}}, voor als het handig is: dit is de zelfscan waar ik over mailde. Duurt een paar minuten, je ziet direct waar je staat.\n\n{{scan_link}}\n\nLaat je weten wat eruit kwam?",
+  body: "Hoi {{first_name}}, voor als het handig is: hier vraag je de gratis pre-scan aan waar ik over mailde. Domein invullen, wij kijken mee met wat een browser ook ziet, en je krijgt binnen een werkdag een kort rapport. Iets voor jullie?\n\n{{scan_link}}",
 };
 const breakup: StarterStep = {
   channel: "email", delayDays: 4,
@@ -34,7 +34,7 @@ export const STARTER_VARIANTS: StarterVariant[] = [
       visit,
       { channel: "email", delayDays: 1, body: "Hoi {{first_name}},\n\nGrote klanten en investeerders vragen vroeg of laat: is jullie app ooit door iemand van buiten bekeken?\n\nWat antwoorden jullie dan nu: een rapport, of een eerlijk \"nog niet\"?" },
       connect,
-      { channel: "email", delayDays: 3, body: "{{first_name}}, nog één gedachte: de meeste teams die we spreken parkeren dit bij \"na de volgende release\". Begrijpelijk.\n\nZal ik je de zelfscan sturen? Een paar minuten, en je hebt iets om te laten zien als die vraag komt." },
+      { channel: "email", delayDays: 3, body: "{{first_name}}, nog één gedachte: de meeste teams die we spreken parkeren dit bij \"na de volgende release\". Begrijpelijk.\n\nZal ik je de link sturen voor een gratis pre-scan? Kort rapport binnen een werkdag, en je hebt iets om te laten zien als die vraag komt." },
       dmScan,
       breakup,
     ],
@@ -48,22 +48,22 @@ export const STARTER_VARIANTS: StarterVariant[] = [
       visit,
       { channel: "email", delayDays: 1, body: "Hoi {{first_name}},\n\nEerlijke vraag: wie kijkt er bij {{company}} naar security als er een feature in een middag live gaat?\n\nJij, naast al het andere, of iemand van buiten?" },
       connect,
-      { channel: "email", delayDays: 3, body: "{{first_name}}, veel teams bouwen nu deels met AI (Cursor, Lovable, Copilot). Snel, maar dingen als row-level security of een key in de frontend glippen er dan makkelijk tussendoor.\n\nZal ik je de zelfscan sturen? Duurt een paar minuten." },
+      { channel: "email", delayDays: 3, body: "{{first_name}}, veel teams bouwen nu deels met AI (Cursor, Lovable, Copilot). Snel, maar dingen als row-level security of een key in de frontend glippen er dan makkelijk tussendoor.\n\nZal ik je de link sturen voor een gratis pre-scan? We kijken alleen naar wat een browser ook ziet, en je krijgt een kort rapport." },
       dmScan,
       breakup,
     ],
   },
   {
-    key: "D", name: "CTO · zelfscan-link direct", format: "teardown", angle: "snel_gebouwd", offer: "zelfscan",
+    key: "D", name: "CTO · pre-scan-link direct", format: "teardown", angle: "snel_gebouwd", offer: "zelfscan",
     roles: ["tech"], tiers: [], testedVariable: "link",
-    hypothesis: "Zelfde vraag als B, maar met de zelfscan-link meteen erbij: levert dat meer warme leads op, of juist minder replies?",
+    hypothesis: "Zelfde vraag als B, maar met de pre-scan-link meteen erbij: levert dat meer warme leads op, of juist minder replies?",
     subject: "wie kijkt er mee bij {{company}}?",
     steps: [
       visit,
-      { channel: "email", delayDays: 1, body: "Hoi {{first_name}},\n\nEerlijke vraag: wie kijkt er bij {{company}} naar security als er een feature in een middag live gaat?\n\nWil je zelf zien waar je staat, dan duurt deze zelfscan een paar minuten:\n{{scan_link}}\n\nOf is dat al geregeld?" },
+      { channel: "email", delayDays: 1, body: "Hoi {{first_name}},\n\nEerlijke vraag: wie kijkt er bij {{company}} naar security als er een feature in een middag live gaat?\n\nWil je weten waar je staat: hier vraag je een gratis pre-scan aan, met binnen een werkdag een kort rapport.\n{{scan_link}}\n\nOf is dat al geregeld?" },
       connect,
-      { channel: "email", delayDays: 3, body: "{{first_name}}, heb je de zelfscan al kunnen draaien? Als je wilt, lopen we de uitkomst samen in een kwartier door. Zal ik een tijd voorstellen?" },
-      { channel: "linkedin_dm", delayDays: 2, body: "Hoi {{first_name}}, ik mailde je over de zelfscan. Speelt security nu gewoon niet, ook prima. Laat je het even weten?" },
+      { channel: "email", delayDays: 3, body: "{{first_name}}, nog interesse in die gratis pre-scan? Als je hem aanvraagt, lopen we de uitkomst daarna samen in een kwartier door." },
+      { channel: "linkedin_dm", delayDays: 2, body: "Hoi {{first_name}}, ik mailde je over de gratis pre-scan. Speelt security nu gewoon niet, ook prima. Laat je het even weten?" },
       breakup,
     ],
   },

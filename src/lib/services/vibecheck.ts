@@ -78,20 +78,33 @@ export async function handleVibeCheckReport(input: VibeCheckInput & { crmCompany
  * De toestemming (wie, wanneer, welke opdracht, welk niveau) gaat mee en komt in het scanrecord van Securitycheck.
  * Het rapport komt later terug via /api/webhooks/vibecheck (handleVibeCheckReport).
  */
-export async function startVibeCheck(companyId: string, opts: { level: 1 | 2; agreementDate: string; agreementRef?: string | null; startedBy: string }) {
+export async function startVibeCheck(companyId: string, opts: { level: 1 | 2; agreementDate: string; agreementRef?: string | null; startedBy: string; prescan?: { ownershipVerified?: boolean } }) {
   const secret = process.env.SECURITYCHECK_SECRET;
   if (!secret) throw new Error("De koppeling met Securitycheck staat nog niet aan (SECURITYCHECK_SECRET ontbreekt).");
   const d = db();
   const [co] = await d.select().from(companies).where(eq(companies.id, companyId));
   if (!co) throw new Error("Bedrijf niet gevonden");
-  if (!SIGNED_STAGES.includes(co.stage)) throw new Error("Scannen mag pas na een getekende opdracht: zet het bedrijf eerst op fase Vibe check.");
-  if (!co.domain) throw new Error("Dit bedrijf heeft geen domein.");
   if (co.vibeCheckRun) throw new Error("Er loopt al een scan voor dit bedrijf.");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(opts.agreementDate) || new Date(opts.agreementDate) > new Date()) throw new Error("Vul de datum in waarop de opdracht getekend is (niet in de toekomst).");
-
-  const domain = host(co.domain);
-  const consentText = `Opdracht voor de Vibe Check getekend op ${opts.agreementDate}${opts.agreementRef ? ` (${opts.agreementRef})` : ""}. `
-    + `De klant gaf toestemming voor niveau ${opts.level} (${opts.level === 2 ? "actief" : "passief"}) op ${domain}. Gestart door ${opts.startedBy} vanuit het CRM.`;
+  let domain: string;
+  let consentText: string;
+  if (opts.prescan) {
+    // Gratis pre-scan: alleen met de toestemming uit het websiteformulier, alleen niveau 1, alleen het aangevraagde domein.
+    const r = co.websiteRequest;
+    if (r?.kind !== "prescan" || !r.consentAt || !r.domain) throw new Error("Er is geen pre-scan-aanvraag met toestemming voor dit bedrijf.");
+    if (!r.domainMatch && !opts.prescan.ownershipVerified) throw new Error("Het e-mailadres van de aanvrager hoort niet bij het domein: bevestig eerst dat deze persoon over de app gaat.");
+    domain = host(r.domain);
+    opts = { ...opts, level: 1, agreementDate: r.consentAt.slice(0, 10), agreementRef: "pre-scan via website" };
+    consentText = `Gratis pre-scan aangevraagd via blablabuild.com/vibe-check door ${r.name} (${r.email}) op ${r.consentAt}`
+      + `${r.consentIp ? ` vanaf IP ${r.consentIp}` : ""}, toestemmingstekst versie ${r.consentVersion ?? "onbekend"}. Toestemming voor niveau 1 (passief) op ${domain}. `
+      + `Eigenaarschap: ${r.domainMatch ? "e-mailadres hoort bij het domein" : `handmatig bevestigd door ${opts.startedBy}`}. Gestart door ${opts.startedBy} vanuit het CRM.`;
+  } else {
+    if (!SIGNED_STAGES.includes(co.stage)) throw new Error("Scannen mag pas na een getekende opdracht: zet het bedrijf eerst op fase Vibe check.");
+    if (!co.domain) throw new Error("Dit bedrijf heeft geen domein.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(opts.agreementDate) || new Date(opts.agreementDate) > new Date()) throw new Error("Vul de datum in waarop de opdracht getekend is (niet in de toekomst).");
+    domain = host(co.domain);
+    consentText = `Opdracht voor de Vibe Check getekend op ${opts.agreementDate}${opts.agreementRef ? ` (${opts.agreementRef})` : ""}. `
+      + `De klant gaf toestemming voor niveau ${opts.level} (${opts.level === 2 ? "actief" : "passief"}) op ${domain}. Gestart door ${opts.startedBy} vanuit het CRM.`;
+  }
   const res = await fetch(`${SECURITYCHECK_URL}/api/crm/scans`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret}` },

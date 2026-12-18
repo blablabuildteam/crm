@@ -5,7 +5,7 @@ import { db, schema } from "@/db";
 import { Card, Button, StageBadge, PageHeader, KV, Pill, Avatar, Field } from "@/components/ui";
 import { FORMATS } from "@/lib/playbook";
 import type { Research } from "@/lib/ai";
-import { saveCompanyFields, researchCompanyAction, refreshSignalsAction, saveCompanySegment, startVibeCheckAction } from "../../actions";
+import { saveCompanyFields, researchCompanyAction, refreshSignalsAction, saveCompanySegment, startVibeCheckAction, startPrescanAction } from "../../actions";
 import { TIER_INFO, AUTO_PREFIXES } from "@/lib/signals";
 import { ROLE_LABEL } from "@/lib/roles";
 import { SECURITYCHECK_URL, SIGNED_STAGES, securitycheckReady } from "@/lib/services/vibecheck";
@@ -121,6 +121,17 @@ export default async function Company({ params, searchParams }: PageProps<"/comp
                 </div>)}
               {typeof sp.vcfout === "string" && <p className="rounded-lg bg-red-400/10 px-3 py-2 text-xs text-red-300">{sp.vcfout}</p>}
               {sp.vc === "gestart" && <p className="rounded-lg bg-emerald-400/10 px-3 py-2 text-xs text-emerald-300">Scan gestart. Het rapport verschijnt hier vanzelf, meestal binnen 20–40 minuten.</p>}
+              {co.websiteRequest && !co.vibeCheckRun && (
+                <div className="rounded-lg border border-line px-3 py-2 text-xs">
+                  <div className="text-ink">{co.websiteRequest.kind === "prescan" ? "Pre-scan aangevraagd" : "Gesprek aangevraagd"} via de website · {new Date(co.websiteRequest.at).toLocaleDateString("nl-NL")}</div>
+                  <div className="mt-0.5 text-muted">{co.websiteRequest.name} ({co.websiteRequest.email}){co.websiteRequest.domain ? ` · ${co.websiteRequest.domain}` : ""}{co.websiteRequest.message ? ` · "${co.websiteRequest.message.slice(0, 140)}"` : ""}</div>
+                  {co.websiteRequest.kind === "prescan" && co.websiteRequest.consentAt && securitycheckReady() && (
+                    <form action={startPrescanAction} className="mt-2 flex flex-wrap items-center gap-2">
+                      <input type="hidden" name="companyId" value={id} /><input type="hidden" name="back" value={`/companies/${id}#vibecheck`} />
+                      {!co.websiteRequest.domainMatch && <label className="flex items-center gap-1"><input type="checkbox" name="ownershipVerified" /> bevestigd dat diegene over {co.websiteRequest.domain} gaat</label>}
+                      <Button>Gratis pre-scan starten (niveau 1)</Button>
+                    </form>)}
+                </div>)}
               {co.vibeCheckRun ? (
                 <div className="rounded-lg border border-line px-3 py-2 text-xs text-muted">
                   <div className="flex items-center gap-2 text-ink"><span className="h-2 w-2 animate-pulse rounded-full bg-violet-400" /> Scan loopt · niveau {co.vibeCheckRun.level} · {co.vibeCheckRun.domain}</div>

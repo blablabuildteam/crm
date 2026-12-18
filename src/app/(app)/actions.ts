@@ -12,7 +12,7 @@ import { syncApollo } from "@/lib/services/sync";
 import { completeTask, materializeTasks, addFollowupTask } from "@/lib/services/tasks";
 import { refreshSignals, recomputeCompany } from "@/lib/services/signals";
 import { STARTER_VARIANTS } from "@/lib/starter";
-import { startVibeCheck } from "@/lib/services/vibecheck";
+import { startVibeCheck, SIGNED_STAGES } from "@/lib/services/vibecheck";
 import { PRESETS } from "@/lib/presets";
 import { DECISION_MAKER_FILTERS } from "@/lib/roles";
 import { ANGLES, MAX_STEPS } from "@/lib/angles";
@@ -354,6 +354,48 @@ export async function startVibeCheckAction(f: FormData) {
   }
   revalidatePath(`/companies/${id}`);
   redirect(`/companies/${id}?${q}#vibecheck`);
+}
+
+/** Gratis pre-scan starten op basis van de aanvraag (met toestemming) via de website. */
+export async function startPrescanAction(f: FormData) {
+  const id = str(f, "companyId")!;
+  const back = str(f, "back") ?? `/companies/${id}`;
+  let q: string;
+  try {
+    await startVibeCheck(id, { level: 1, agreementDate: "", startedBy: await currentUser(), prescan: { ownershipVerified: f.get("ownershipVerified") === "on" } });
+    q = "vc=gestart";
+  } catch (e) {
+    q = `vcfout=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`;
+  }
+  revalidatePath(back);
+  redirect(`${back}${back.includes("?") ? "&" : "?"}${q}`);
+}
+
+/** Nieuwe Vibe Check voor een klant die getekend heeft: bedrijf (en contact) aanmaken of vinden, fase Vibe check, scan starten. */
+export async function newVibeCheckAction(f: FormData) {
+  let q: string;
+  try {
+    if (f.get("confirm") !== "on") throw new Error("Vink aan dat de klant getekend heeft en toestemming gaf.");
+    const level = str(f, "level") === "2" ? 2 : 1;
+    if (level === 2 && f.get("confirmActive") !== "on") throw new Error("Niveau 2 (actief) alleen als de klant daar expliciet voor tekende: vink dat aan.");
+    const domain = (str(f, "domain") ?? "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[/?#]/)[0];
+    if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) throw new Error("Vul een geldig domein in, bv. acme.nl");
+    const d = db();
+    let [co] = await d.select().from(schema.companies).where(sql`lower(regexp_replace(${schema.companies.domain}, '^www\\.', '')) = ${domain}`).limit(1);
+    if (!co) [co] = await d.insert(schema.companies).values({ name: str(f, "name") ?? domain, domain, labels: ["bron:handmatig"] }).returning();
+    const email = str(f, "email")?.toLowerCase();
+    if (email) {
+      const [first, ...rest] = (str(f, "person") ?? "").split(/\s+/);
+      await d.insert(schema.contacts).values({ companyId: co.id, email, emailStatus: "verified", firstName: first || null, lastName: rest.join(" ") || null, lawfulBasis: "klant (opdracht getekend)" }).onConflictDoNothing();
+    }
+    if (!SIGNED_STAGES.includes(co.stage)) await d.update(schema.companies).set({ stage: "vibe_check" }).where(eq(schema.companies.id, co.id));
+    await startVibeCheck(co.id, { level, agreementDate: str(f, "agreementDate") ?? "", agreementRef: str(f, "agreementRef"), startedBy: await currentUser() });
+    q = `vc=gestart&bedrijf=${co.id}`;
+  } catch (e) {
+    q = `vcfout=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`;
+  }
+  revalidatePath("/vibe-checks");
+  redirect(`/vibe-checks?${q}`);
 }
 
 export async function applyLearningAction(f: FormData) {
