@@ -6,6 +6,7 @@ import { Card, Button, StageBadge, PageHeader, KV, Pill, Avatar, Field } from "@
 import { FORMATS } from "@/lib/playbook";
 import type { Research } from "@/lib/ai";
 import { saveCompanyFields, researchCompanyAction, refreshSignalsAction, saveCompanySegment, startVibeCheckAction, startPrescanAction } from "../../actions";
+import { attributionLabel, clickId } from "@/lib/attribution";
 import { TIER_INFO, AUTO_PREFIXES } from "@/lib/signals";
 import { ROLE_LABEL } from "@/lib/roles";
 import { SECURITYCHECK_URL, SIGNED_STAGES, securitycheckReady } from "@/lib/services/vibecheck";
@@ -125,6 +126,10 @@ export default async function Company({ params, searchParams }: PageProps<"/comp
                 <div className="rounded-lg border border-line px-3 py-2 text-xs">
                   <div className="text-ink">{co.websiteRequest.kind === "prescan" ? "Pre-scan aangevraagd" : "Gesprek aangevraagd"} via de website · {new Date(co.websiteRequest.at).toLocaleDateString("nl-NL")}</div>
                   <div className="mt-0.5 text-muted">{co.websiteRequest.name} ({co.websiteRequest.email}){co.websiteRequest.domain ? ` · ${co.websiteRequest.domain}` : ""}{co.websiteRequest.message ? ` · "${co.websiteRequest.message.slice(0, 140)}"` : ""}</div>
+                  {co.websiteRequest.attribution && (
+                    <div className="mt-1 text-muted">Herkomst: {attributionLabel(co.websiteRequest.attribution)}
+                      {clickId(co.websiteRequest.attribution) && <span className="mt-0.5 block break-all font-mono text-[11px] text-faint">klik-ID {clickId(co.websiteRequest.attribution)} · {co.websiteRequest.attribution.adConsent ? "mag terug naar Google" : "geen marketingtoestemming, niet terugsturen"}</span>}
+                    </div>)}
                   {co.websiteRequest.kind === "prescan" && co.websiteRequest.consentAt && securitycheckReady() && (
                     <form action={startPrescanAction} className="mt-2 flex flex-wrap items-center gap-2">
                       <input type="hidden" name="companyId" value={id} /><input type="hidden" name="back" value={`/companies/${id}#vibecheck`} />

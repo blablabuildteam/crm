@@ -2,6 +2,7 @@ import { desc, isNotNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Card, Table, A, Button, Field, Pill, PageHeader, Stat } from "@/components/ui";
 import { securitycheckReady, SECURITYCHECK_URL } from "@/lib/services/vibecheck";
+import { attributionLabel } from "@/lib/attribution";
 import { startPrescanAction, newVibeCheckAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -38,11 +39,12 @@ export default async function VibeChecks({ searchParams }: PageProps<"/vibe-chec
 
       <Card title="Aanvragen via de website" right={<span className="text-xs text-faint">pre-scan = gratis, niveau 1, alleen het aangevraagde domein</span>}>
         {!requests.length ? <p className="text-sm text-muted">Nog geen open aanvragen. Zodra de website ze doorstuurt, verschijnen ze hier (en in Slack), met een taak in Vandaag.</p> :
-          <Table head={["Wanneer", "Wie", "Soort", "Domein", "Actie"]} rows={requests.map((r) => {
+          <Table head={["Wanneer", "Wie", "Soort", "Domein", "Herkomst", "Actie"]} rows={requests.map((r) => {
             const w = r.websiteRequest!;
             return [fmt(w.at), <span key="w"><A href={`/companies/${r.id}`}>{w.name}</A><span className="block text-xs text-faint">{w.email}{w.role ? ` · ${w.role}` : ""}</span></span>,
               w.kind === "prescan" ? <Pill key="k" tone="accent">pre-scan</Pill> : <Pill key="k" tone="neutral">gesprek</Pill>,
               w.domain ? <span key="d">{w.domain} {w.kind === "prescan" && (w.domainMatch ? <Pill tone="good">e-mail hoort bij domein</Pill> : <Pill tone="warn">eigenaarschap checken</Pill>)}</span> : "–",
+              <span key="h" className="text-xs text-muted">{attributionLabel(w.attribution) ?? "–"}</span>,
               w.kind === "prescan" && ready ? (
                 <form key="f" action={startPrescanAction} className="flex flex-wrap items-center gap-2">
                   <input type="hidden" name="companyId" value={r.id} /><input type="hidden" name="back" value="/vibe-checks" />

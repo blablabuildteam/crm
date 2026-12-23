@@ -30,12 +30,23 @@ export type SecurityTxt = {
   issues: string[]; finding: string | null; checkedAt: string;
 };
 
+/**
+ * Advertentieklik waarmee de aanvrager binnenkwam. gclid/gbraid/wbraid zijn de klik-ID's van Google Ads.
+ * adConsent = marketingtoestemming op de site; zonder die toestemming nooit terugsturen naar Google.
+ */
+export type Attribution = {
+  gclid?: string | null; gbraid?: string | null; wbraid?: string | null;
+  utmSource?: string | null; utmMedium?: string | null; utmCampaign?: string | null; utmContent?: string | null; utmTerm?: string | null;
+  landingPage?: string | null; clickedAt?: string | null; adConsent: boolean;
+};
+
 /** Aanvraag via blablabuild.com/vibe-check: een gesprek, of een gratis pre-scan met toestemming (bewijs: tijd, IP, versie van de tekst). */
 export type WebsiteRequest = {
   leadId: string; kind: "call" | "prescan"; at: string; name: string; email: string; role?: string | null; message?: string | null;
   domain?: string | null; domainMatch?: boolean | null; consentAt?: string | null; consentIp?: string | null; consentVersion?: string | null;
   built?: string | null; data?: string | null; stage?: string | null; risk?: string | null; ref?: string | null;
   ownershipVerifiedBy?: string | null;
+  attribution?: Attribution | null;
 };
 
 export type MailCheck = {
