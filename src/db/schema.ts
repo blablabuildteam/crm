@@ -97,6 +97,8 @@ export const companies = pgTable("companies", {
   aiResearch: jsonb("ai_research").$type<Record<string, unknown>>(),
   notes: text("notes"),
   stage: stageEnum("stage").notNull().default("sourced"),
+  /** Waarde van het voorstel of de opdracht, in hele euro's excl. btw. */
+  dealValue: integer("deal_value"),
   ownerEmail: text("owner_email"),
   /** A = maatwerk (pre-scan na ja), B = zelfscan aanbieden, C = licht (LinkedIn). Automatisch tenzij tierManual. */
   tier: text("tier"),

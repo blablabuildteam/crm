@@ -1,8 +1,10 @@
-import { desc, isNotNull, or, sql } from "drizzle-orm";
+import { asc, desc, eq, isNotNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import type { Attribution, WebsiteRequest } from "@/db/schema";
 import { Card, Table, A, Button, Field, Pill, PageHeader, Stat } from "@/components/ui";
 import { securitycheckReady, SECURITYCHECK_URL } from "@/lib/services/vibecheck";
-import { attributionLabel } from "@/lib/attribution";
+import { attributionLabel, fromGoogleAds } from "@/lib/attribution";
+import { isOpenRequest } from "@/lib/requests";
 import { startPrescanAction, newVibeCheckAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +20,32 @@ export default async function VibeChecks({ searchParams }: PageProps<"/vibe-chec
     .where(or(isNotNull(c.websiteRequest), isNotNull(c.vibeCheckRun), isNotNull(c.vibeCheck), isNotNull(c.scan)))
     .orderBy(desc(sql`coalesce(${c.vibeCheckAt}, ${c.updatedAt})`)).limit(300);
   const ready = securitycheckReady();
-  const requests = rows.filter((r) => r.websiteRequest && !r.vibeCheckRun && !(r.vibeCheckAt && r.websiteRequest && new Date(r.vibeCheckAt) > new Date(r.websiteRequest.at)));
+  const requests = rows.filter(isOpenRequest);
+  const [meetings, history] = await Promise.all([
+    db().selectDistinct({ companyId: schema.events.companyId }).from(schema.events).where(eq(schema.events.type, "meeting_booked")),
+    db().select({ companyId: schema.events.companyId, payload: schema.events.payload }).from(schema.events).where(eq(schema.events.type, "website_request")).orderBy(asc(schema.events.occurredAt)),
+  ]);
+  // De advertentieklik telt voor het hele bedrijf, ook als een collega later rechtstreeks iets aanvraagt.
+  const adClick = new Map<string, Attribution>();
+  for (const h of history) {
+    const a = (h.payload as WebsiteRequest | null)?.attribution;
+    if (h.companyId && a && fromGoogleAds(a) && !adClick.has(h.companyId)) adClick.set(h.companyId, a);
+  }
+  const met = new Set(meetings.map((m) => m.companyId));
+  // Per bron: hoeveel aanvragen worden een gesprek, een voorstel en een opdracht?
+  const sources = new Map<string, { requests: number; talked: number; proposal: number; won: number; value: number }>();
+  for (const r of rows) {
+    const w = r.websiteRequest;
+    if (!w) continue;
+    const a = adClick.get(r.id) ?? w.attribution;
+    const key = a ? [fromGoogleAds(a) ? "Google Ads" : a.utmSource, a.utmCampaign].filter(Boolean).join(" · ") || "Onbekend" : w.ref ? "Eigen outreach" : "Rechtstreeks";
+    const s = sources.get(key) ?? { requests: 0, talked: 0, proposal: 0, won: 0, value: 0 };
+    s.requests++;
+    if (met.has(r.id) || ["vibe_check", "proposal", "won"].includes(r.stage)) s.talked++;
+    if (["proposal", "won"].includes(r.stage)) s.proposal++;
+    if (r.stage === "won") { s.won++; s.value += r.dealValue ?? 0; }
+    sources.set(key, s);
+  }
   const running = rows.filter((r) => r.vibeCheckRun);
   const reports = rows.filter((r) => r.vibeCheck).sort((a, b) => (b.vibeCheckAt?.getTime() ?? 0) - (a.vibeCheckAt?.getTime() ?? 0));
   const selfScans = rows.filter((r) => r.scan);
@@ -53,6 +80,11 @@ export default async function VibeChecks({ searchParams }: PageProps<"/vibe-chec
                 </form>) : <A key="a" href={`/companies/${r.id}`}>Openen →</A>];
           })} />}
       </Card>
+
+      {sources.size > 0 && <Card title="Wat levert elke bron op?" right={<span className="text-xs text-faint">stuur op gesprekken en opdrachten, niet op aanvragen</span>}>
+        <Table head={["Bron", "Aanvragen", "Gesprek", "Voorstel", "Gewonnen", "Waarde"]} rows={[...sources].sort((a, b) => b[1].requests - a[1].requests).map(([k, s]) =>
+          [k, s.requests, s.talked, s.proposal, s.won, s.value ? `€ ${s.value.toLocaleString("nl-NL")}` : "–"])} />
+      </Card>}
 
       {running.length > 0 && <Card title="Lopende scans">
         <Table head={["Bedrijf", "Domein", "Niveau", "Gestart", "Door", ""]} rows={running.map((r) => [<A key="a" href={`/companies/${r.id}`}>{r.name}</A>, r.vibeCheckRun!.domain, r.vibeCheckRun!.level,

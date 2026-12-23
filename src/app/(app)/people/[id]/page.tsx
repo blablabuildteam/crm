@@ -6,6 +6,7 @@ import { Card, Table, Button, StageBadge, PageHeader, Avatar, KV, Pill, ago, STA
 import { FORMATS } from "@/lib/playbook";
 import { classifyPastedReply, addNote, setStage, draftHookAction, approveHookAction, savePersonNotes, setLinkedinStatus, addTaskAction, completeTaskAction } from "../../actions";
 import { scanLink } from "@/lib/vars";
+import { eventDetail, eventLabel } from "@/lib/timeline";
 import { ROLE_LABEL } from "@/lib/roles";
 import { CHANNELS } from "@/lib/services/tasks";
 
@@ -102,10 +103,11 @@ export default async function Person({ params }: PageProps<"/people/[id]">) {
                 <li key={ev.id} className="flex gap-3">
                   <div className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-accent/70" />
                   <div className="min-w-0 flex-1 text-sm">
-                    <div className="flex items-center gap-2"><span className="font-medium">{ev.type.replace(/_/g, " ")}</span><span className="text-xs text-faint">{ev.source} · {ev.occurredAt.toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" })}</span></div>
+                    <div className="flex items-center gap-2"><span className="font-medium">{eventLabel(ev.type)[0]}</span><span className="text-xs text-faint">{ev.source} · {ev.occurredAt.toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" })}</span></div>
                     {cls && <div className="mt-1 text-xs"><Pill tone={cls.label === "positive" ? "good" : cls.label === "not_interested" || cls.label === "unsubscribe" ? "bad" : "neutral"}>{cls.label}</Pill> <span className="text-muted">{cls.summary} → {cls.suggestedNextStep}</span></div>}
-                    {typeof ev.payload?.subject === "string" && <div className="text-xs text-muted">{ev.payload.subject}</div>}
-                    {typeof ev.payload?.text === "string" && <div className="mt-1 whitespace-pre-wrap rounded-lg bg-white/[0.03] p-2 text-xs text-muted">{ev.payload.text.slice(0, 800)}</div>}
+                    {!["replied", "note", "sent"].includes(ev.type) && eventDetail(ev.type, ev.payload) && <div className="mt-0.5 whitespace-pre-wrap break-words text-xs text-muted">{eventDetail(ev.type, ev.payload)}</div>}
+                    {["replied", "note", "sent"].includes(ev.type) && typeof ev.payload?.subject === "string" && <div className="text-xs text-muted">{ev.payload.subject}</div>}
+                    {["replied", "note", "sent"].includes(ev.type) && typeof ev.payload?.text === "string" && <div className="mt-1 whitespace-pre-wrap rounded-lg bg-white/[0.03] p-2 text-xs text-muted">{ev.payload.text.slice(0, 800)}</div>}
                   </div>
                 </li>))}</ol>)}
           </Card>

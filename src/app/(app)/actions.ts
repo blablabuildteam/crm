@@ -208,10 +208,36 @@ export async function addNote(f: FormData) {
 export async function setStage(f: FormData) {
   const contactId = str(f, "contactId")!;
   const stage = str(f, "stage") as (typeof schema.stageEnum.enumValues)[number];
-  await db().update(schema.contacts).set({ stage, updatedAt: sql`now()` }).where(eq(schema.contacts.id, contactId));
-  await recordEvent({ contactId, type: "stage_change", source: "manual", payload: { stage } });
-  if (stage === "vibe_check") await advanceStage(contactId, "vibe_check");
+  const d = db();
+  // Eerst vooruitzetten (persoon én bedrijf), daarna de persoon precies op de gekozen fase, ook als dat een stap terug is.
+  // Verloren of niet mailen geldt voor deze persoon; het bedrijf sluit je op de bedrijfspagina.
+  if (stage !== "lost" && stage !== "do_not_contact") await advanceStage(contactId, stage);
+  await d.update(schema.contacts).set({ stage, updatedAt: sql`now()` }).where(eq(schema.contacts.id, contactId));
+  await recordEvent({ contactId, type: "stage_change", source: "manual", payload: { stage, by: await currentUser() } });
   revalidatePath(`/people/${contactId}`);
+}
+
+/** Fase en waarde van een bedrijf (de deal). De mensen gaan mee vooruit, nooit terug. */
+export async function setCompanyStage(f: FormData) {
+  const companyId = str(f, "companyId")!;
+  const stage = schema.stageEnum.enumValues.find((s) => s === str(f, "stage"));
+  if (!stage) return;
+  const value = Number((str(f, "dealValue") ?? "").replace(/[^0-9]/g, ""));
+  const dealValue = value > 0 && value < 100_000_000 ? value : null;
+  const d = db();
+  const [co] = await d.select().from(schema.companies).where(eq(schema.companies.id, companyId));
+  if (!co) return;
+  await d.update(schema.companies).set({ stage, dealValue, updatedAt: sql`now()` }).where(eq(schema.companies.id, companyId));
+  if (co.stage !== stage) {
+    await d.insert(schema.events).values({ companyId, type: "stage_change", source: "manual", payload: { stage, from: co.stage, by: await currentUser() } });
+    const email = co.websiteRequest?.email;
+    if (email && ["positive", "vibe_check", "proposal", "won"].includes(stage)) {
+      const [c] = await d.select({ id: schema.contacts.id }).from(schema.contacts).where(and(eq(schema.contacts.companyId, companyId), eq(schema.contacts.email, email))).limit(1);
+      if (c) await advanceStage(c.id, stage);
+    }
+  }
+  revalidatePath(`/companies/${companyId}`);
+  revalidatePath("/vibe-checks");
 }
 
 export async function addSuppression(f: FormData) {
@@ -290,6 +316,8 @@ export async function runMailNow() {
 
 export async function completeTaskAction(f: FormData) {
   await completeTask(str(f, "taskId")!, str(f, "outcome") ?? "done");
+  const back = str(f, "back");
+  if (back?.startsWith("/companies/")) revalidatePath(back);
   revalidatePath("/today");
 }
 

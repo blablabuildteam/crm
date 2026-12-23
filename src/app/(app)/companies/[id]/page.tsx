@@ -1,12 +1,13 @@
-import { eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
-import { Card, Button, StageBadge, PageHeader, KV, Pill, Avatar, Field } from "@/components/ui";
+import { Card, Button, StageBadge, PageHeader, KV, Pill, Avatar, Field, ago, STAGE_LABEL } from "@/components/ui";
 import { FORMATS } from "@/lib/playbook";
 import type { Research } from "@/lib/ai";
-import { saveCompanyFields, researchCompanyAction, refreshSignalsAction, saveCompanySegment, startVibeCheckAction, startPrescanAction } from "../../actions";
-import { attributionLabel, clickId } from "@/lib/attribution";
+import { saveCompanyFields, researchCompanyAction, refreshSignalsAction, saveCompanySegment, startVibeCheckAction, setCompanyStage, completeTaskAction } from "../../actions";
+import { LeadPanel } from "@/components/lead-panel";
+import { eventDetail, eventLabel } from "@/lib/timeline";
 import { TIER_INFO, AUTO_PREFIXES } from "@/lib/signals";
 import { ROLE_LABEL } from "@/lib/roles";
 import { SECURITYCHECK_URL, SIGNED_STAGES, securitycheckReady } from "@/lib/services/vibecheck";
@@ -27,6 +28,14 @@ export default async function Company({ params, searchParams }: PageProps<"/comp
       .innerJoin(schema.targetGroups, eq(schema.targetGroups.id, schema.targetGroupMembers.targetGroupId)).where(eq(schema.targetGroupMembers.companyId, id)),
   ]);
   if (!co) notFound();
+  const ids = people.map((p) => p.id);
+  const [timeline, tasks] = await Promise.all([
+    d.select().from(schema.events).where(or(eq(schema.events.companyId, id), ids.length ? inArray(schema.events.contactId, ids) : undefined)).orderBy(desc(schema.events.occurredAt)).limit(40),
+    d.select().from(schema.tasks).where(and(eq(schema.tasks.status, "open"), or(eq(schema.tasks.companyId, id), ids.length ? inArray(schema.tasks.contactId, ids) : undefined))).orderBy(asc(schema.tasks.dueAt)).limit(12),
+  ]);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const met = timeline.some((ev) => ev.type === "meeting_booked");
+  const nameOf = (contactId: string | null) => { const p = people.find((x) => x.id === contactId); return p ? [p.firstName, p.lastName].filter(Boolean).join(" ") : null; };
   const e = (co.enrichment ?? {}) as Enrichment;
   const r = co.aiResearch as (Research & { at?: string }) | null;
 
@@ -36,13 +45,52 @@ export default async function Company({ params, searchParams }: PageProps<"/comp
         <div className="vibe-ring grid h-16 w-16 place-items-center rounded-2xl bg-panel2 text-xl font-semibold">{co.name.slice(0, 2).toUpperCase()}</div>
         <div className="flex-1">
           <PageHeader eyebrow="Company" title={<span className="flex items-center gap-3">{co.name} <StageBadge stage={co.stage} /></span>}
-            sub={<>{co.industry}{co.city && ` · ${co.city}`}{co.employeeCount && ` · ${co.employeeCount} fte`}{co.domain && <> · <a href={`https://${co.domain}`} target="_blank" className="text-ink hover:underline">{co.domain} ↗</a></>}</>} />
+            sub={<>{[co.industry, co.city, co.employeeCount && `${co.employeeCount} fte`].filter(Boolean).join(" · ")}{co.domain && <>{(co.industry || co.city || co.employeeCount) && " · "}<a href={`https://${co.domain}`} target="_blank" className="text-ink hover:underline">{co.domain} ↗</a></>}</>} />
         </div>
         <div className="flex gap-1.5">{groups.map(({ g }) => <Link key={g.id} href={`/target-groups/${g.id}`}><Pill tone="accent">{g.name}</Pill></Link>)}</div>
       </div>
 
+      <form action={setCompanyStage} className="flex flex-wrap items-end gap-3">
+        <input type="hidden" name="companyId" value={id} />
+        <label className="block text-sm"><span className="mb-1.5 block text-xs font-medium text-muted">Fase</span>
+          <select key={co.stage} name="stage" defaultValue={co.stage} className="rounded-lg px-3 py-2">{schema.stageEnum.enumValues.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}</select></label>
+        <label className="block text-sm"><span className="mb-1.5 block text-xs font-medium text-muted">Waarde in € (excl. btw)</span>
+          <input name="dealValue" inputMode="numeric" defaultValue={co.dealValue ?? ""} placeholder="4000" className="w-36 rounded-lg px-3 py-2" /></label>
+        <Button variant="ghost">Opslaan</Button>
+      </form>
+
+      {typeof sp.vcfout === "string" && <p className="rounded-xl bg-red-400/10 px-4 py-3 text-sm text-red-300">{sp.vcfout}</p>}
+      {sp.vc === "gestart" && <p className="rounded-xl bg-emerald-400/10 px-4 py-3 text-sm text-emerald-300">Scan gestart. Het rapport verschijnt hier vanzelf, meestal binnen 20–40 minuten.</p>}
+      {co.websiteRequest && <LeadPanel co={co} met={met} />}
+
       <div className="grid gap-6 lg:grid-cols-[1.35fr_1fr]">
         <div className="space-y-6">
+          {tasks.length > 0 && <Card title={`Te doen (${tasks.length})`}>
+            <ul className="divide-y divide-line">{tasks.map((t) => (
+              <li key={t.id} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+                <div className="min-w-0 flex-1"><div className="text-sm font-medium">{t.title ?? t.kind}</div>
+                  {t.body && <p className="mt-1 whitespace-pre-wrap text-xs text-muted">{t.body}</p>}</div>
+                <span className={`shrink-0 text-xs ${t.dueAt < today ? "text-amber-300" : "text-faint"}`}>{t.dueAt.toLocaleDateString("nl-NL", { day: "numeric", month: "short" })}</span>
+                <form action={completeTaskAction}><input type="hidden" name="taskId" value={t.id} /><input type="hidden" name="outcome" value="done" /><input type="hidden" name="back" value={`/companies/${id}`} />
+                  <button className="text-xs text-emerald-300 hover:underline">Klaar</button></form>
+              </li>))}</ul>
+          </Card>}
+
+          <Card title="Tijdlijn">
+            {timeline.length === 0 ? <p className="text-sm text-faint">Nog geen activiteit.</p> : (
+              <ol className="space-y-4">{timeline.map((ev) => {
+                const [label, icon] = eventLabel(ev.type);
+                const detail = eventDetail(ev.type, ev.payload);
+                return (
+                  <li key={ev.id} className="flex gap-3 text-sm">
+                    <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-line bg-panel2 text-xs">{icon}</span>
+                    <div className="min-w-0 flex-1"><div><span className="font-medium">{label}</span>{nameOf(ev.contactId) && <span className="text-muted"> · {nameOf(ev.contactId)}</span>}</div>
+                      {detail && <p className="mt-0.5 whitespace-pre-wrap break-words text-xs text-muted">{detail}</p>}</div>
+                    <time className="shrink-0 text-xs text-faint" dateTime={ev.occurredAt.toISOString()}>{ago(ev.occurredAt)}</time>
+                  </li>);
+              })}</ol>)}
+          </Card>
+
           <Card title="Waarom nu? (door een mens gecheckt)" right={<span className="text-xs text-faint">voedt hook + AI-concepten</span>}>
             <form action={saveCompanyFields} className="grid gap-3 md:grid-cols-2">
               <input type="hidden" name="companyId" value={id} />
@@ -119,23 +167,6 @@ export default async function Company({ params, searchParams }: PageProps<"/comp
                   <div className="flex flex-wrap gap-1.5">{SEV.filter(([k]) => co.vibeCheck!.counts[k as keyof typeof co.vibeCheck.counts]).map(([k, label, tone]) =>
                     <Pill key={k} tone={tone}>{co.vibeCheck!.counts[k as keyof typeof co.vibeCheck.counts]} {label}</Pill>)}</div>
                   {co.vibeCheck.reportUrl && <a href={co.vibeCheck.reportUrl} target="_blank" className="text-xs text-violet-300 hover:underline">Rapport in Securitycheck ↗</a>}
-                </div>)}
-              {typeof sp.vcfout === "string" && <p className="rounded-lg bg-red-400/10 px-3 py-2 text-xs text-red-300">{sp.vcfout}</p>}
-              {sp.vc === "gestart" && <p className="rounded-lg bg-emerald-400/10 px-3 py-2 text-xs text-emerald-300">Scan gestart. Het rapport verschijnt hier vanzelf, meestal binnen 20–40 minuten.</p>}
-              {co.websiteRequest && !co.vibeCheckRun && (
-                <div className="rounded-lg border border-line px-3 py-2 text-xs">
-                  <div className="text-ink">{co.websiteRequest.kind === "prescan" ? "Pre-scan aangevraagd" : "Gesprek aangevraagd"} via de website · {new Date(co.websiteRequest.at).toLocaleDateString("nl-NL")}</div>
-                  <div className="mt-0.5 text-muted">{co.websiteRequest.name} ({co.websiteRequest.email}){co.websiteRequest.domain ? ` · ${co.websiteRequest.domain}` : ""}{co.websiteRequest.message ? ` · "${co.websiteRequest.message.slice(0, 140)}"` : ""}</div>
-                  {co.websiteRequest.attribution && (
-                    <div className="mt-1 text-muted">Herkomst: {attributionLabel(co.websiteRequest.attribution)}
-                      {clickId(co.websiteRequest.attribution) && <span className="mt-0.5 block break-all font-mono text-[11px] text-faint">klik-ID {clickId(co.websiteRequest.attribution)} · {co.websiteRequest.attribution.adConsent ? "mag terug naar Google" : "geen marketingtoestemming, niet terugsturen"}</span>}
-                    </div>)}
-                  {co.websiteRequest.kind === "prescan" && co.websiteRequest.consentAt && securitycheckReady() && (
-                    <form action={startPrescanAction} className="mt-2 flex flex-wrap items-center gap-2">
-                      <input type="hidden" name="companyId" value={id} /><input type="hidden" name="back" value={`/companies/${id}#vibecheck`} />
-                      {!co.websiteRequest.domainMatch && <label className="flex items-center gap-1"><input type="checkbox" name="ownershipVerified" /> bevestigd dat diegene over {co.websiteRequest.domain} gaat</label>}
-                      <Button>Gratis pre-scan starten (niveau 1)</Button>
-                    </form>)}
                 </div>)}
               {co.vibeCheckRun ? (
                 <div className="rounded-lg border border-line px-3 py-2 text-xs text-muted">

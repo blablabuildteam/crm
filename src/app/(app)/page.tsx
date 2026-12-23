@@ -1,4 +1,4 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { desc, eq, isNotNull, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { db, schema } from "@/db";
 import { Card, Stat, A, Button, StageBadge, pct, PageHeader, Avatar, ago, STAGE_LABEL, Pill } from "@/components/ui";
@@ -6,21 +6,18 @@ import { Funnel, InlineBar } from "@/components/funnel";
 import { readSession, SESSION_COOKIE } from "@/lib/session";
 import { syncNow } from "./actions";
 import Link from "next/link";
+import { eventDetail, eventLabel } from "@/lib/timeline";
+import { isOpenRequest } from "@/lib/requests";
 import { Suspense } from "react";
 import { Coach } from "@/components/coach";
 
 export const dynamic = "force-dynamic";
 
-const EVENT_LABEL: Record<string, [string, string]> = {
-  replied: ["Reply", "💬"], positive_reply: ["Positieve reply", "🔥"], meeting_booked: ["Meeting geboekt", "📅"],
-  clicked: ["Klik", "👆"], scan_completed: ["Zelfscan gedaan", "🔎"], linkedin_reply: ["LinkedIn-reply", "💬"], linkedin_connected: ["LinkedIn-connectie", "🤝"], sent: ["Mail verstuurd", "✉️"], unsubscribed: ["Afgemeld", "✋"], bounced: ["Bounce", "⚠️"], note: ["Notitie", "📝"], stage_change: ["Fase gewijzigd", "↗️"],
-};
-
 export default async function Dashboard() {
   const d = db();
   const n = (q: ReturnType<typeof sql>) => sql<number>`(${q})::int`;
   // Alles tegelijk ophalen: één rondje naar de database in plaats van zeven na elkaar
-  const [session, [k], stages, variantRows, hot, feed, [todo]] = await Promise.all([
+  const [session, [k], stages, variantRows, hot, feed, [todo], inbound] = await Promise.all([
     cookies().then((c) => readSession(c.get(SESSION_COOKIE)?.value)),
     d.select({
       companies: n(sql`select count(*) from companies`),
@@ -52,14 +49,16 @@ export default async function Dashboard() {
     d.select({ ev: schema.events, c: schema.contacts, co: schema.companies }).from(schema.events)
       .leftJoin(schema.contacts, eq(schema.events.contactId, schema.contacts.id))
       .leftJoin(schema.companies, eq(schema.events.companyId, schema.companies.id))
-      .where(sql`${schema.events.type} in ('replied','positive_reply','meeting_booked','clicked','unsubscribed','bounced','note','scan_completed','linkedin_reply','linkedin_connected')`)
+      .where(sql`${schema.events.type} in ('website_request','vibe_check_report','replied','positive_reply','meeting_booked','clicked','unsubscribed','bounced','note','scan_completed','linkedin_reply','linkedin_connected')`)
       .orderBy(desc(schema.events.occurredAt)).limit(12),
     d.select({
       open: sql<number>`(select count(*)::int from tasks where status = 'open' and due_at <= now() + interval '1 day')`,
       scans7: sql<number>`(select count(*)::int from events where type = 'scan_completed' and occurred_at > now() - interval '7 days')`,
       tierA: sql<number>`(select count(*)::int from companies where tier = 'A' and stage = 'sourced')`,
     }).from(sql`(select 1) x`),
+    d.select().from(schema.companies).where(isNotNull(schema.companies.websiteRequest)),
   ]);
+  const openRequests = inbound.filter(isOpenRequest).length;
   const user = session?.u ?? "";
   const stageCount = Object.fromEntries(stages.map((s) => [s.stage, s.n]));
   const variants = variantRows.rows as { id: string; key: string; name: string; format: string; campaign: string; campaign_id: string; enrolled: number; positive: number; replied: number }[];
@@ -86,6 +85,7 @@ export default async function Dashboard() {
       </div>
 
       <div className="flex flex-wrap gap-3">
+        <Link href="/vibe-checks" className={`flex flex-1 items-center gap-3 rounded-2xl border bg-panel px-4 py-3 text-sm hover:border-white/20 ${openRequests ? "border-violet-400/50" : "border-line"}`}><span className="text-2xl font-semibold tabular-nums">{openRequests}</span><span className="text-muted">open <b className="text-ink">aanvragen</b> via de website</span><span className="ml-auto text-faint">→</span></Link>
         <Link href="/today" className="flex flex-1 items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 text-sm hover:border-white/20"><span className="text-2xl font-semibold tabular-nums">{todo.open}</span><span className="text-muted">acties op <b className="text-ink">Vandaag</b> (LinkedIn, opvolgen)</span><span className="ml-auto text-faint">→</span></Link>
         <Link href="/companies?label=scan%3Agedaan" className="flex flex-1 items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 text-sm hover:border-white/20"><span className="text-2xl font-semibold tabular-nums">{todo.scans7}</span><span className="text-muted">zelfscans deze week</span><span className="ml-auto text-faint">→</span></Link>
         <Link href="/companies?tier=A" className="flex flex-1 items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 text-sm hover:border-white/20"><span className="text-2xl font-semibold tabular-nums">{todo.tierA}</span><span className="text-muted">tier-A bedrijven nog niet benaderd</span><span className="ml-auto text-faint">→</span></Link>
@@ -131,7 +131,7 @@ export default async function Dashboard() {
             <ul className="space-y-3">{hot.map(({ c, co }) => (
               <li key={c.id}><Link href={`/people/${c.id}`} className="flex items-center gap-3 rounded-xl p-1.5 transition hover:bg-white/[0.03]">
                 <Avatar name={`${c.firstName ?? ""} ${c.lastName ?? ""}`} src={(c.apolloData as { photo?: string } | null)?.photo} />
-                <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{c.firstName} {c.lastName}</div><div className="truncate text-xs text-muted">{c.title} · {co?.name}</div></div>
+                <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{c.firstName} {c.lastName}</div><div className="truncate text-xs text-muted">{[c.title, co?.name].filter(Boolean).join(" · ")}</div></div>
                 <StageBadge stage={c.stage} />
               </Link></li>))}</ul>)}
         </Card>
@@ -148,12 +148,13 @@ export default async function Dashboard() {
           {feed.length === 0 ? <p className="py-6 text-center text-sm text-faint">Nog stil. Tijd om te mailen.</p> : (
             <ol className="relative space-y-3 before:absolute before:bottom-1 before:left-[11px] before:top-1 before:w-px before:bg-line">
               {feed.map(({ ev, c, co }) => {
-                const [label, icon] = EVENT_LABEL[ev.type] ?? [ev.type, "•"];
+                const [label, icon] = eventLabel(ev.type);
                 return (
                   <li key={ev.id} className="relative flex gap-3 pl-0">
                     <span className="z-10 grid h-6 w-6 shrink-0 place-items-center rounded-full border border-line bg-panel2 text-[11px]">{icon}</span>
                     <div className="min-w-0 flex-1 text-sm">
                       <div className="truncate"><span className="text-muted">{label}</span> {c && <A href={`/people/${c.id}`}>{c.firstName} {c.lastName}</A>} <span className="text-faint">{co?.name}</span></div>
+                      {["website_request", "vibe_check_report"].includes(ev.type) && <div className="truncate text-xs text-faint">{eventDetail(ev.type, ev.payload)}</div>}
                     </div>
                     <span className="shrink-0 text-xs text-faint">{ago(ev.occurredAt)}</span>
                   </li>);
