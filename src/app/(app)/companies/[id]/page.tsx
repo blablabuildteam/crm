@@ -7,6 +7,7 @@ import { FORMATS } from "@/lib/playbook";
 import type { Research } from "@/lib/ai";
 import { saveCompanyFields, researchCompanyAction, refreshSignalsAction, saveCompanySegment, startVibeCheckAction, setCompanyStage, completeTaskAction } from "../../actions";
 import { LeadPanel } from "@/components/lead-panel";
+import { toMeeting } from "@/lib/freescan";
 import { eventDetail, eventLabel } from "@/lib/timeline";
 import { TIER_INFO, AUTO_PREFIXES } from "@/lib/signals";
 import { ROLE_LABEL } from "@/lib/roles";
@@ -61,7 +62,7 @@ export default async function Company({ params, searchParams }: PageProps<"/comp
 
       {typeof sp.vcfout === "string" && <p className="rounded-xl bg-red-400/10 px-4 py-3 text-sm text-red-300">{sp.vcfout}</p>}
       {sp.vc === "gestart" && <p className="rounded-xl bg-emerald-400/10 px-4 py-3 text-sm text-emerald-300">Scan gestart. Het rapport verschijnt hier vanzelf, meestal binnen 20–40 minuten.</p>}
-      {co.websiteRequest && <LeadPanel co={co} met={met} />}
+      {co.websiteRequest && <LeadPanel co={co} met={met} meetings={timeline.filter((ev) => ev.type === "meeting_booked").map(toMeeting)} />}
 
       <div className="grid gap-6 lg:grid-cols-[1.35fr_1fr]">
         <div className="space-y-6">
@@ -159,7 +160,7 @@ export default async function Company({ params, searchParams }: PageProps<"/comp
               </div>)}
           </Card>
 
-          <div id="vibecheck" /><Card title="🛡️ Vibe Check" right={co.vibeCheckAt ? <span className="text-xs text-faint">{co.vibeCheckAt.toLocaleString("nl-NL", { dateStyle: "medium" })}</span> : null}>
+          <div id="vibecheck" /><Card title={(co.vibeCheckRun ?? co.vibeCheck)?.kind === "prescan" ? "🛡️ Gratis scan" : "🛡️ Vibe Check"} right={co.vibeCheckAt ? <span className="text-xs text-faint">{co.vibeCheckAt.toLocaleString("nl-NL", { dateStyle: "medium" })}</span> : null}>
             <div className="space-y-3 text-sm">
               {co.vibeCheck && (
                 <div className="space-y-2">
@@ -171,11 +172,11 @@ export default async function Company({ params, searchParams }: PageProps<"/comp
               {co.vibeCheckRun ? (
                 <div className="rounded-lg border border-line px-3 py-2 text-xs text-muted">
                   <div className="flex items-center gap-2 text-ink"><span className="h-2 w-2 animate-pulse rounded-full bg-violet-400" /> Scan loopt · niveau {co.vibeCheckRun.level} · {co.vibeCheckRun.domain}</div>
-                  <div className="mt-1">Gestart {new Date(co.vibeCheckRun.startedAt).toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" })} door {co.vibeCheckRun.startedBy} · opdracht getekend {co.vibeCheckRun.agreementDate}{co.vibeCheckRun.agreementRef ? ` (${co.vibeCheckRun.agreementRef})` : ""}</div>
+                  <div className="mt-1">Gestart {new Date(co.vibeCheckRun.startedAt).toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" })} door {co.vibeCheckRun.startedBy} · {co.vibeCheckRun.kind === "prescan" ? "toestemming" : "opdracht getekend"} {co.vibeCheckRun.agreementDate}{co.vibeCheckRun.agreementRef ? ` (${co.vibeCheckRun.agreementRef})` : ""}</div>
                   {co.vibeCheckRun.scanUrl && <a href={co.vibeCheckRun.scanUrl} target="_blank" className="mt-1 inline-block text-violet-300 hover:underline">Live volgen in Securitycheck ↗</a>}
                 </div>
               ) : !SIGNED_STAGES.includes(co.stage) ? (
-                <p className="text-xs text-faint">Scannen kan pas na een getekende opdracht (voorwaarden: geen test, ook geen &quot;even snel kijken&quot;). Zet het bedrijf op fase Vibe check zodra er getekend is.</p>
+                <p className="text-xs text-faint">Een volledige Vibe Check kan pas na een getekende opdracht (voorwaarden: geen test, ook geen &quot;even snel kijken&quot;). Zet het bedrijf op fase Vibe check zodra er getekend is.</p>
               ) : !securitycheckReady() ? (
                 <p className="text-xs text-faint">De koppeling met Securitycheck staat nog niet aan. Tot dan: <a href={SECURITYCHECK_URL} target="_blank" className="text-violet-300 hover:underline">start de scan in Securitycheck ↗</a>; het rapport komt hier vanzelf binnen zodra die melding aan staat.</p>
               ) : (

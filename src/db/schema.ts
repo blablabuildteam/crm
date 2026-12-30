@@ -57,8 +57,10 @@ export type MailCheck = {
   finding: string | null; checkedAt: string;
 };
 
-/** Uitkomst van een betaalde Vibe Check uit Securitycheck (de interne scanner met de scankit-MCP). */
+/** Uitkomst van een scan uit Securitycheck (de interne scanner met de scankit-MCP): de gratis scan of de betaalde Vibe Check. */
 export type VibeCheck = {
+  /** Ontbreekt bij rapporten van vóór dit onderscheid. */
+  kind?: "prescan" | "full";
   runId: string; level: number | null; grade: string | null; headline: string | null;
   counts: Partial<Record<"critical" | "high" | "medium" | "low" | "info", number>>;
   reportUrl: string | null; finishedAt: string;
@@ -66,6 +68,7 @@ export type VibeCheck = {
 
 /** Een Vibe Check-scan die vanuit het CRM is gestart en nog loopt. De toestemming gaat mee naar Securitycheck. */
 export type VibeCheckRun = {
+  kind?: "prescan" | "full";
   runId: string; domain: string; level: 1 | 2; startedAt: string; startedBy: string;
   agreementDate: string; agreementRef: string | null; scanUrl: string | null;
 };

@@ -13,6 +13,9 @@ import { completeTask, materializeTasks, addFollowupTask } from "@/lib/services/
 import { refreshSignals, recomputeCompany } from "@/lib/services/signals";
 import { STARTER_VARIANTS } from "@/lib/starter";
 import { startVibeCheck, SIGNED_STAGES } from "@/lib/services/vibecheck";
+import { closeFreeScan, closeFreeScanTasks } from "@/lib/services/freescan";
+import { handleMeetingBooked } from "@/lib/services/events";
+import { amsterdamToIso } from "@/lib/schedule";
 import { PRESETS } from "@/lib/presets";
 import { DECISION_MAKER_FILTERS } from "@/lib/roles";
 import { ANGLES, MAX_STEPS } from "@/lib/angles";
@@ -230,6 +233,7 @@ export async function setCompanyStage(f: FormData) {
   await d.update(schema.companies).set({ stage, dealValue, updatedAt: sql`now()` }).where(eq(schema.companies.id, companyId));
   if (co.stage !== stage) {
     await d.insert(schema.events).values({ companyId, type: "stage_change", source: "manual", payload: { stage, from: co.stage, by: await currentUser() } });
+    if (["proposal", "won", "lost", "do_not_contact"].includes(stage)) await closeFreeScanTasks(companyId);
     const email = co.websiteRequest?.email;
     if (email && ["positive", "vibe_check", "proposal", "won"].includes(stage)) {
       const [c] = await d.select({ id: schema.contacts.id }).from(schema.contacts).where(and(eq(schema.contacts.companyId, companyId), eq(schema.contacts.email, email))).limit(1);
@@ -397,6 +401,29 @@ export async function startPrescanAction(f: FormData) {
   }
   revalidatePath(back);
   redirect(`${back}${back.includes("?") ? "&" : "?"}${q}`);
+}
+
+/** Vervolg op de uitslag van de gratis scan: gesprek vastleggen, voorstel gestuurd, of afgevallen. */
+export async function freeScanStepAction(f: FormData) {
+  const id = str(f, "companyId")!;
+  const back = str(f, "back") ?? `/companies/${id}`;
+  const step = str(f, "step");
+  let q = "";
+  try {
+    if (step === "meeting") {
+      const startsAt = amsterdamToIso(str(f, "startsAt") ?? "");
+      if (!startsAt) throw new Error("Vul in wanneer het gesprek is.");
+      const [co] = await db().select().from(schema.companies).where(eq(schema.companies.id, id));
+      if (!co?.websiteRequest) throw new Error("Geen aanvraag gevonden bij dit bedrijf.");
+      await handleMeetingBooked({ email: co.websiteRequest.email, startsAt, source: "manual", externalId: `freescan:${id}:${startsAt}`, payload: { by: await currentUser() } });
+    } else if (step === "proposal" || step === "lost") {
+      await closeFreeScan(id, step, await currentUser());
+    }
+  } catch (e) {
+    q = `vcfout=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`;
+  }
+  revalidatePath(back);
+  redirect(q ? `${back}?${q}` : back);
 }
 
 /** Nieuwe Vibe Check voor een klant die getekend heeft: bedrijf (en contact) aanmaken of vinden, fase Vibe check, scan starten. */

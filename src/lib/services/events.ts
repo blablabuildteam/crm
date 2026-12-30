@@ -3,6 +3,7 @@ import { db, schema } from "@/db";
 import { classifyReply } from "@/lib/ai";
 import { notifySlack, crmUrl } from "@/lib/slack";
 import { stopCompany, stopSequence } from "./stop";
+import { onFreeScanMeeting } from "./freescan";
 
 const { events, contacts, companies, replyClassifications, suppressions, enrollments, variants } = schema;
 type EventType = (typeof schema.eventTypeEnum.enumValues)[number];
@@ -100,6 +101,7 @@ export async function handleMeetingBooked(input: { email: string; startsAt?: str
   const [c] = await d.select().from(contacts).where(eq(contacts.email, input.email.toLowerCase())).limit(1);
   const ev = await recordEvent({ contactId: c?.id ?? null, type: "meeting_booked", source: input.source, externalId: input.externalId, payload: { ...input.payload, startsAt: input.startsAt, email: input.email } });
   if (!ev) return;
+  if (ev.companyId) await onFreeScanMeeting(ev.companyId, input.startsAt);
   const ctx = c ? await contactContext(c.id) : null;
   await notifySlack("vibecheck", `:calendar: *Vibe check ingepland* met ${ctx?.contact ? `${ctx.contact.firstName ?? ""} ${ctx.contact.lastName ?? ""}` : input.email}${ctx?.company ? ` (${ctx.company.name})` : ""}`, {
     Wanneer: input.startsAt, Variant: ctx?.variant ? `${ctx.variant.variantKey} – ${ctx.variant.variantName}` : null,

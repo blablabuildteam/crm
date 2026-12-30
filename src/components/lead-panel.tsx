@@ -1,21 +1,22 @@
 import { schema } from "@/db";
-import { Button, KV, Pill } from "@/components/ui";
-import { startPrescanAction } from "@/app/(app)/actions";
+import { KV, Pill } from "@/components/ui";
+import { FreeScanActions } from "@/components/free-scan-actions";
 import { clickId } from "@/lib/attribution";
 import { human, nextStep, scannedAfter } from "@/lib/requests";
-import { securitycheckReady, SECURITYCHECK_URL } from "@/lib/services/vibecheck";
+import { freeScanPhase, PHASE, type Meeting } from "@/lib/freescan";
 
 const when = (iso: string) => new Date(iso).toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Amsterdam" });
 
 /** Bovenaan de bedrijfspagina: wie vroeg wat aan, waar kwam diegene vandaan, waar staan we en wat is de volgende stap. */
-export function LeadPanel({ co, met }: { co: typeof schema.companies.$inferSelect; met: boolean }) {
+export function LeadPanel({ co, met, meetings }: { co: typeof schema.companies.$inferSelect; met: boolean; meetings: Meeting[] }) {
   const r = co.websiteRequest!;
   const prescan = r.kind === "prescan";
   const scanned = scannedAfter(co, r);
-  const talked = met || ["vibe_check", "proposal", "won"].includes(co.stage);
+  const phase = freeScanPhase(co, meetings);
+  const talked = (prescan ? phase === "decide" : met) || (prescan ? ["proposal", "won"] : ["vibe_check", "proposal", "won"]).includes(co.stage);
   const steps: [string, boolean][] = [
     ["Aangevraagd", true],
-    ...(prescan ? [["Pre-scan", scanned] as [string, boolean]] : []),
+    ...(prescan ? [["Gratis scan", scanned] as [string, boolean]] : []),
     ["Gesprek", talked],
     ["Voorstel", ["proposal", "won"].includes(co.stage)],
     ["Gewonnen", co.stage === "won"],
@@ -25,18 +26,17 @@ export function LeadPanel({ co, met }: { co: typeof schema.companies.$inferSelec
   const current = last + 1;
   const a = r.attribution;
   const click = clickId(a);
-  const canStart = prescan && r.consentAt && !scanned && !co.vibeCheckRun && !["won", "lost", "do_not_contact"].includes(co.stage);
 
   return (
     <section className="vibe-ring rounded-2xl bg-panel p-5 md:p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-            <Pill tone="accent">{prescan ? "Pre-scan" : "Verkenningsgesprek"}</Pill> aangevraagd op {when(r.at)}
+            <Pill tone="accent">{prescan ? "Gratis scan" : "Verkenningsgesprek"}</Pill> aangevraagd op {when(r.at)}
           </div>
-          <p className="mt-2 text-lg font-semibold tracking-tight">{nextStep(co, met)}</p>
+          <p className="mt-2 text-lg font-semibold tracking-tight">{phase ? `${PHASE[phase].next}.` : nextStep(co, met)}</p>
         </div>
-        <a href={`mailto:${encodeURIComponent(r.email)}?subject=${encodeURIComponent(prescan ? `Je pre-scan van ${r.domain}` : "Je aanvraag bij blablabuild")}`}
+        <a href={`mailto:${encodeURIComponent(r.email)}?subject=${encodeURIComponent(prescan ? `Je gratis scan van ${r.domain}` : "Je aanvraag bij blablabuild")}`}
           className="rounded-lg px-3.5 py-2 text-sm font-medium ring-1 ring-inset ring-line hover:bg-white/[0.05]">Mail {r.name.split(" ")[0]}</a>
       </div>
 
@@ -48,13 +48,7 @@ export function LeadPanel({ co, met }: { co: typeof schema.companies.$inferSelec
           </li>))}
       </ol>
 
-      {canStart && (securitycheckReady() ? (
-        <form action={startPrescanAction} className="mt-5 flex flex-wrap items-center gap-4">
-          <input type="hidden" name="companyId" value={co.id} /><input type="hidden" name="back" value={`/companies/${co.id}`} />
-          {!r.domainMatch && <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="ownershipVerified" required /> Ik heb bevestigd dat {r.name} over {r.domain} gaat</label>}
-          <Button>Pre-scan starten</Button>
-        </form>
-      ) : <p className="mt-5 text-xs text-muted">Starten vanuit het CRM kan zodra de koppeling met Securitycheck aan staat. Tot dan: <a href={SECURITYCHECK_URL} target="_blank" className="text-violet-300 hover:underline">start de scan in Securitycheck ↗</a></p>)}
+      {phase && <div className="mt-5"><FreeScanActions co={co} phase={phase} back={`/companies/${co.id}`} /></div>}
 
       <div className="mt-6 grid gap-6 border-t border-line pt-5 md:grid-cols-3">
         <div>

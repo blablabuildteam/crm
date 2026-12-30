@@ -14,6 +14,15 @@ export function inSendWindow(d = new Date()) {
   return !["Sat", "Sun"].includes(weekday) && minutes >= WINDOW.start && minutes < WINDOW.end;
 }
 
+/** "2027-01-05T14:00" uit een formulier is Nederlandse tijd; de server draait in UTC. */
+export function amsterdamToIso(local: string) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(local)) return null;
+  const utc = new Date(`${local.slice(0, 16)}Z`);
+  if (Number.isNaN(utc.getTime())) return null;
+  const shown = new Date(`${utc.toLocaleString("sv-SE", { timeZone: "Europe/Amsterdam" }).replace(" ", "T")}Z`);
+  return new Date(utc.getTime() - (shown.getTime() - utc.getTime())).toISOString();
+}
+
 /** Tel N werkdagen op en kies een willekeurig moment binnen het venster (menselijk ritme). */
 export function addBusinessDays(from: Date, days: number) {
   let d = new Date(from);

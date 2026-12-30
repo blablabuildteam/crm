@@ -1,16 +1,21 @@
 import { asc, desc, eq, isNotNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import type { Attribution, WebsiteRequest } from "@/db/schema";
+import type { Attribution, VibeCheck, WebsiteRequest } from "@/db/schema";
 import { Card, Table, A, Button, Field, Pill, PageHeader, Stat } from "@/components/ui";
 import { securitycheckReady, SECURITYCHECK_URL } from "@/lib/services/vibecheck";
 import { attributionLabel, fromGoogleAds } from "@/lib/attribution";
-import { isOpenRequest } from "@/lib/requests";
-import { startPrescanAction, newVibeCheckAction } from "../actions";
+import { human, isOpenRequest, scannedAfter } from "@/lib/requests";
+import { freeScanPhase, toMeeting, PHASE, type FreeScanPhase, type Meeting } from "@/lib/freescan";
+import { FreeScanActions } from "@/components/free-scan-actions";
+import { newVibeCheckAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
 const fmt = (iso?: string | Date | null) => (iso ? new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short" }) : "–");
 const SEV: [string, string, "bad" | "warn" | "neutral"][] = [["critical", "kritiek", "bad"], ["high", "hoog", "bad"], ["medium", "middel", "warn"], ["low", "laag", "neutral"]];
+
+const PHASES: FreeScanPhase[] = ["start", "running", "discuss", "planned", "decide", "proposal", "won"];
+const sevPills = (v: VibeCheck) => SEV.filter(([k]) => v.counts?.[k as keyof typeof v.counts]).map(([k, l, t]) => <Pill key={k} tone={t}>{v.counts[k as keyof typeof v.counts]} {l}</Pill>);
 
 /** Alles rond de Vibe Check op één plek: aanvragen via de website, lopende scans, rapporten en een nieuwe scan starten. */
 export default async function VibeChecks({ searchParams }: PageProps<"/vibe-checks">) {
@@ -20,9 +25,9 @@ export default async function VibeChecks({ searchParams }: PageProps<"/vibe-chec
     .where(or(isNotNull(c.websiteRequest), isNotNull(c.vibeCheckRun), isNotNull(c.vibeCheck), isNotNull(c.scan)))
     .orderBy(desc(sql`coalesce(${c.vibeCheckAt}, ${c.updatedAt})`)).limit(300);
   const ready = securitycheckReady();
-  const requests = rows.filter(isOpenRequest);
+  const calls = rows.filter((r) => r.websiteRequest?.kind === "call" && isOpenRequest(r));
   const [meetings, history] = await Promise.all([
-    db().selectDistinct({ companyId: schema.events.companyId }).from(schema.events).where(eq(schema.events.type, "meeting_booked")),
+    db().select({ companyId: schema.events.companyId, occurredAt: schema.events.occurredAt, payload: schema.events.payload }).from(schema.events).where(eq(schema.events.type, "meeting_booked")),
     db().select({ companyId: schema.events.companyId, payload: schema.events.payload }).from(schema.events).where(eq(schema.events.type, "website_request")).orderBy(asc(schema.events.occurredAt)),
   ]);
   // De advertentieklik telt voor het hele bedrijf, ook als een collega later rechtstreeks iets aanvraagt.
@@ -32,6 +37,13 @@ export default async function VibeChecks({ searchParams }: PageProps<"/vibe-chec
     if (h.companyId && a && fromGoogleAds(a) && !adClick.has(h.companyId)) adClick.set(h.companyId, a);
   }
   const met = new Set(meetings.map((m) => m.companyId));
+  const byCompany = new Map<string, Meeting[]>();
+  for (const m of meetings) if (m.companyId) byCompany.set(m.companyId, [...(byCompany.get(m.companyId) ?? []), toMeeting(m)]);
+  const free = rows.flatMap((r) => { const phase = freeScanPhase(r, byCompany.get(r.id) ?? []); return phase ? [{ r, phase }] : []; });
+  const count = (k: FreeScanPhase) => free.filter((x) => x.phase === k).length;
+  // Wat het verst is, staat bovenaan: daar zit de opdracht. Klaar en afgevallen onderaan.
+  const open = free.filter((x) => !["won", "closed"].includes(x.phase)).sort((a, b) => PHASES.indexOf(b.phase) - PHASES.indexOf(a.phase));
+  const closed = free.filter((x) => ["won", "closed"].includes(x.phase));
   // Per bron: hoeveel aanvragen worden een gesprek, een voorstel en een opdracht?
   const sources = new Map<string, { requests: number; talked: number; proposal: number; won: number; value: number }>();
   for (const r of rows) {
@@ -58,28 +70,37 @@ export default async function VibeChecks({ searchParams }: PageProps<"/vibe-chec
       {!ready && <p className="rounded-xl border border-line px-4 py-3 text-sm text-muted">De koppeling met Securitycheck staat nog niet aan (SECURITYCHECK_SECRET). Starten kan dan alleen in <a href={SECURITYCHECK_URL} target="_blank" className="text-violet-300 hover:underline">Securitycheck zelf ↗</a>.</p>}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Open aanvragen" value={requests.length} sub="via blablabuild.com/vibe-check" />
+        <Stat label="Gratis scans open" value={open.length} sub={`${count("start")} nog te starten`} />
         <Stat label="Lopende scans" value={running.length} sub="rapport komt vanzelf binnen" />
         <Stat label="Rapporten" value={reports.length} sub={reports.length ? `laatste ${fmt(reports[0].vibeCheckAt)}` : "nog geen"} />
         <Stat label="Zelfscans" value={selfScans.length} sub="door de prospect zelf gedaan" />
       </div>
 
-      <Card title="Aanvragen via de website" right={<span className="text-xs text-faint">pre-scan = gratis, niveau 1, alleen het aangevraagde domein</span>}>
-        {!requests.length ? <p className="text-sm text-muted">Nog geen open aanvragen. Zodra de website ze doorstuurt, verschijnen ze hier (en in Slack), met een taak in Vandaag.</p> :
-          <Table head={["Wanneer", "Wie", "Soort", "Domein", "Herkomst", "Actie"]} rows={requests.map((r) => {
+      <Card title="Gratis scans" right={<span className="text-xs text-faint">van aanvraag tot opdracht</span>}>
+        {!free.length ? <p className="text-sm text-muted">Nog geen gratis scans. Zodra iemand er een aanvraagt op de website, staat die hier, met een taak in Vandaag.</p> : <>
+          <div className="mb-4 flex flex-wrap gap-2 text-xs">
+            {PHASES.map((k) => <span key={k} className="flex items-center gap-1.5"><Pill tone={count(k) ? PHASE[k].tone : "neutral"}>{PHASE[k].label}</Pill><span className="mr-3 tabular-nums text-muted">{count(k)}</span></span>)}
+          </div>
+          <Table head={["Aanvraag", "Domein", "Uitslag", "Stand", "Volgende stap"]} rows={[...open, ...closed.slice(0, 10)].map(({ r, phase }) => {
             const w = r.websiteRequest!;
-            return [fmt(w.at), <span key="w"><A href={`/companies/${r.id}`}>{w.name}</A><span className="block text-xs text-faint">{w.email}{w.role ? ` · ${w.role}` : ""}</span></span>,
-              w.kind === "prescan" ? <Pill key="k" tone="accent">pre-scan</Pill> : <Pill key="k" tone="neutral">gesprek</Pill>,
-              w.domain ? <span key="d">{w.domain} {w.kind === "prescan" && (w.domainMatch ? <Pill tone="good">e-mail hoort bij domein</Pill> : <Pill tone="warn">eigenaarschap checken</Pill>)}</span> : "–",
-              <span key="h" className="text-xs text-muted">{attributionLabel(w.attribution) ?? "–"}</span>,
-              w.kind === "prescan" && ready ? (
-                <form key="f" action={startPrescanAction} className="flex flex-wrap items-center gap-2">
-                  <input type="hidden" name="companyId" value={r.id} /><input type="hidden" name="back" value="/vibe-checks" />
-                  {!w.domainMatch && <label className="flex items-center gap-1 text-xs"><input type="checkbox" name="ownershipVerified" /> bevestigd dat diegene over de app gaat</label>}
-                  <Button>Pre-scan starten</Button>
-                </form>) : <A key="a" href={`/companies/${r.id}`}>Openen →</A>];
-          })} />}
+            const v = r.vibeCheck && scannedAfter(r, w) ? r.vibeCheck : null;
+            return [
+              <span key="w"><A href={`/companies/${r.id}`}>{w.name}</A><span className="block text-xs text-faint">{fmt(w.at)} · {attributionLabel(w.attribution) ?? "rechtstreeks"}</span></span>,
+              <span key="d">{w.domain}<span className="block text-xs text-faint">{human(w.built) ?? "tool onbekend"}{!w.domainMatch && " · eigenaarschap checken"}</span></span>,
+              v ? <span key="u" className="flex flex-wrap items-center gap-1"><span className="mr-1 text-lg font-semibold">{v.grade ?? "–"}</span>{sevPills(v)}</span> : "–",
+              <Pill key="s" tone={PHASE[phase].tone}>{PHASE[phase].label}</Pill>,
+              <FreeScanActions key="a" co={r} phase={phase} back="/vibe-checks" />,
+            ];
+          })} /></>}
       </Card>
+
+      {calls.length > 0 && <Card title="Gesprekken aangevraagd">
+        <Table head={["Wanneer", "Wie", "Domein", "Herkomst", ""]} rows={calls.map((r) => {
+          const w = r.websiteRequest!;
+          return [fmt(w.at), <span key="w"><A href={`/companies/${r.id}`}>{w.name}</A><span className="block text-xs text-faint">{w.email}{w.role ? ` · ${w.role}` : ""}</span></span>,
+            w.domain ?? "–", <span key="h" className="text-xs text-muted">{attributionLabel(w.attribution) ?? "–"}</span>, <A key="a" href={`/companies/${r.id}`}>Openen →</A>];
+        })} />
+      </Card>}
 
       {sources.size > 0 && <Card title="Wat levert elke bron op?" right={<span className="text-xs text-faint">stuur op gesprekken en opdrachten, niet op aanvragen</span>}>
         <Table head={["Bron", "Aanvragen", "Gesprek", "Voorstel", "Gewonnen", "Waarde"]} rows={[...sources].sort((a, b) => b[1].requests - a[1].requests).map(([k, s]) =>
@@ -95,8 +116,8 @@ export default async function VibeChecks({ searchParams }: PageProps<"/vibe-chec
         {!reports.length ? <p className="text-sm text-muted">Nog geen rapporten. Na elke scan komt het cijfer en de kopregel hier binnen; de vondsten zelf staan achter de link in Securitycheck.</p> :
           <Table head={["Bedrijf", "Cijfer", "Bevindingen", "Kern", "Datum", ""]} rows={reports.map((r) => {
             const v = r.vibeCheck!;
-            return [<A key="a" href={`/companies/${r.id}`}>{r.name}</A>, <span key="g" className="text-lg font-semibold">{v.grade ?? "–"}</span>,
-              <span key="c" className="flex flex-wrap gap-1">{SEV.filter(([k]) => v.counts?.[k as keyof typeof v.counts]).map(([k, l, t]) => <Pill key={k} tone={t}>{v.counts[k as keyof typeof v.counts]} {l}</Pill>)}</span>,
+            return [<span key="a"><A href={`/companies/${r.id}`}>{r.name}</A><span className="block text-xs text-faint">{v.kind === "prescan" ? "gratis scan" : "Vibe Check"}</span></span>, <span key="g" className="text-lg font-semibold">{v.grade ?? "–"}</span>,
+              <span key="c" className="flex flex-wrap gap-1">{sevPills(v)}</span>,
               <span key="h" className="text-xs text-muted">{v.headline ?? "–"}</span>, fmt(r.vibeCheckAt),
               v.reportUrl ? <a key="l" href={v.reportUrl} target="_blank" className="text-xs text-violet-300 hover:underline">Rapport ↗</a> : ""];
           })} />}
