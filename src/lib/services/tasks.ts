@@ -6,7 +6,7 @@ import { advanceStage, recordEvent } from "./events";
 import { stopSequence, stopCompany } from "./stop";
 export { stopSequence, stopCompany };
 
-const { tasks, enrollments, variantSteps, contacts, companies, campaigns } = schema;
+const { tasks, enrollments, variantSteps, contacts, companies, campaigns, variants } = schema;
 
 export const CHANNELS: Record<string, { label: string; short: string }> = {
   email: { label: "Mail", short: "✉︎" },
@@ -24,7 +24,9 @@ export async function materializeTasks(now = new Date()) {
     .innerJoin(variantSteps, and(eq(variantSteps.variantId, enrollments.variantId), eq(variantSteps.stepNo, enrollments.nextStepNo)))
     .innerJoin(contacts, eq(contacts.id, enrollments.contactId))
     .leftJoin(companies, eq(companies.id, contacts.companyId))
-    .where(and(eq(enrollments.status, "active"), isNotNull(enrollments.nextSendAt), lte(enrollments.nextSendAt, now), ne(variantSteps.channel, "email")));
+    .innerJoin(variants, eq(variants.id, enrollments.variantId))
+    .where(and(eq(enrollments.status, "active"), isNotNull(enrollments.nextSendAt), lte(enrollments.nextSendAt, now), ne(variantSteps.channel, "email"),
+      eq(campaigns.status, "active"), eq(variants.active, true)));
   let skipped = 0;
   for (const { e, s, c, co, liTiers } of due) {
     // LinkedIn alleen voor de gekozen tiers: anders deze stap overslaan en door met de volgende (mail)
@@ -38,7 +40,11 @@ export async function materializeTasks(now = new Date()) {
     await d.insert(tasks).values({
       contactId: c.id, companyId: co?.id, enrollmentId: e.id, stepNo: s.stepNo, kind,
       title: CHANNELS[kind]?.label ?? kind, body: render(s.body ?? "", buildVars(c, co, e.hookSnapshot, await colleagueOf(c))), dueAt: now,
-    }).onConflictDoNothing();
+    }).onConflictDoUpdate({
+      // Eerder geannuleerd (bv. na een afwezigheidsmelding) en nu weer aan de beurt: de taak gaat weer open.
+      target: [tasks.enrollmentId, tasks.stepNo], set: { status: "open", dueAt: now, kind },
+      setWhere: sql`${tasks.status} = 'cancelled'`,
+    });
     await d.update(enrollments).set({ status: "waiting_task", nextSendAt: null }).where(eq(enrollments.id, e.id));
   }
   return { created: due.length - skipped, skipped };

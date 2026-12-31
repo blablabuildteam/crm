@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { handleWebsiteRequest } from "@/lib/services/inbound";
-import { safeEqual } from "@/lib/secrets";
+import { webhookAuthorized } from "@/lib/auth";
 
 const s = (n: number) => z.string().max(n).nullish();
 const Attribution = z.object({
@@ -23,8 +23,7 @@ const Body = z.object({
  * Een pre-scan zonder toestemming (consentAt) of domein wordt geweigerd: zonder toestemming geen scan.
  */
 export async function POST(req: Request) {
-  const secret = req.headers.get("x-webhook-secret");
-  if (!safeEqual(secret, process.env.WEBSITE_WEBHOOK_SECRET) && !safeEqual(secret, process.env.WEBHOOK_SECRET)) return new Response("unauthorized", { status: 401 });
+  if (!webhookAuthorized(req, ["WEBSITE_WEBHOOK_SECRET", "WEBHOOK_SECRET"])) return new Response("unauthorized", { status: 401 });
   const p = Body.safeParse(await req.json().catch(() => null));
   if (!p.success) return Response.json({ error: p.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) }, { status: 400 });
   const b = p.data;

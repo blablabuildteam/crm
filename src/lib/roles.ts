@@ -13,7 +13,7 @@ const TECH: [RegExp, number][] = [
   [/\b(lead|principal|staff)\b.*\b(developer|engineer|architect)\b/i, 60], [/\b(tech lead|it manager|it-manager)\b/i, 55],
 ];
 const FOUNDER: [RegExp, number][] = [
-  [/\b(ceo|chief executive|algemeen directeur|managing director)\b/i, 100], [/\bfounder|oprichter\b/i, 90],
+  [/\b(ceo|chief executive|algemeen directeur|managing director)\b/i, 100], [/founder|oprichter/i, 90],
   // Alleen een kale "Director"/"Directeur" of eigenaar telt; "Content Director" of "Creative Director" niet.
   [/\b(owner|eigenaar|general manager|algemeen manager|managing partner|founding partner)\b/i, 60],
   [/^\s*(director|directeur|statutair directeur|partner)\s*$/i, 60], [/\b(coo|chief operating)\b/i, 50],

@@ -3,18 +3,19 @@ import { desc, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import * as apollo from "@/lib/apollo";
 import { Card, Table, Button, Field } from "@/components/ui";
-import { addSuppression, updateMailbox } from "../actions";
-import { sentTodayByMailbox } from "@/lib/services/mail";
+import { addSuppression, removeSuppression, resolveStuckSend, updateMailbox } from "../actions";
+import { sentTodayByMailbox, stuckSends } from "@/lib/services/mail";
 import { crmUrl } from "@/lib/slack";
+import { authSecretWeak } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 const ENV: [string, string][] = [
   ["DATABASE_URL", "Neon, automatisch via Vercel"],
-  ["APOLLO_API_KEY", "Sourcen, verrijken, sequences, tracking"],
+  ["APOLLO_KEY", "Sourcen en verrijken (Apollo master key)"],
   ["GOOGLE_CLIENT_ID", "Gmail koppelen (Google Cloud OAuth-client)"],
   ["GOOGLE_CLIENT_SECRET", "Gmail koppelen"],
-  ["AUTH_SECRET", "Versleutelt het Gmail-token (automatisch gezet)"],
+  ["AUTH_SECRET", "Ondertekent de login en versleutelt het Gmail-token (min. 16 tekens). Verplicht"],
   ["APP_URL", "Vaste URL voor de Google-koppeling"],
   ["SCAN_URL", "Basis van de persoonlijke zelfscan-link ({{scan_link}} = SCAN_URL?ref=code). Standaard blablabuild.com/vibe-check"],
   ["APOLLO_EMAIL_ACCOUNT_ID", "Alleen als je via Apollo-sequences verstuurt"],
@@ -22,8 +23,11 @@ const ENV: [string, string][] = [
   ["ANTHROPIC_API_KEY", "Research, AI-concepten, concept-check, reply-labels"],
   ["SLACK_WEBHOOK_ACQUISITIE", "Positieve replies + hete leads"],
   ["SLACK_WEBHOOK_VIBECHECK", "Geboekte vibe checks"],
-  ["CRON_SECRET", "Automatisch gezet"], ["WEBHOOK_SECRET", "Automatisch gezet"],
-  ["CRM_USER", "Login"], ["CRM_PASSWORD", "Login"],
+  ["CRON_SECRET", "Beveiligt de cron-jobs (zonder deze draait er niets)"],
+  ["WEBHOOK_SECRET", "Webhooks: website-aanvragen, replies, boekingen, zelfscan. Zelfde waarde als CRM_WEBHOOK_SECRET in het websiteproject"],
+  ["SECURITYCHECK_SECRET", "Vibe Check-scans starten en rapporten ontvangen (zelfde waarde als in Securitycheck)"],
+  ["CRM_USERS", "Logins: naam:wachtwoord,naam2:wachtwoord2 (per persoon een eigen login)"],
+  ["CRM_USER", "Login (één gedeelde, als CRM_USERS leeg is)"], ["CRM_PASSWORD", "Login (één gedeelde)"],
 ];
 
 const STEPS: [string, string[]][] = [
@@ -42,7 +46,7 @@ const STEPS: [string, string[]][] = [
     "Gevolg: reeks stopt, tier gaat omhoog, opvolgtaak op Vandaag met een concept op het zwakste punt, en een melding in Slack #acquisitie.",
   ]],
   ["Apollo", [
-    "Apollo → Settings → Integrations → API → Create new key. Kies 'Master key' (nodig voor sequences en contacten). Zet hem in Vercel als APOLLO_API_KEY.",
+    "Apollo → Settings → Integrations → API → Create new key. Kies 'Master key' (nodig voor sequences en contacten). Zet hem in Vercel als APOLLO_KEY.",
     "Apollo gebruiken we voor zoeken en verrijken. Versturen via Apollo kan ook (per variant te kiezen); koppel dan in Apollo een mailbox en zet de ID als APOLLO_EMAIL_ACCOUNT_ID.",
     "Settings → Objects/Fields → Contacts → nieuw tekstveld 'vibe_hook'. ID verschijnt hieronder → APOLLO_HOOK_FIELD_ID.",
     "Bij een doelgroep plak je Apollo-zoekfilters als JSON (locatie, aantal medewerkers, keywords, functietitels). Tip: bouw de zoekopdracht eerst in Apollo zelf.",
@@ -58,6 +62,10 @@ const STEPS: [string, string[]][] = [
   ]],
   ["Na invullen", ["Vercel → project crm → Deployments → ⋯ → Redeploy. Kom daarna terug op deze pagina: alles hierboven moet ✓ zijn."]],
 ];
+
+const REASON: Record<string, string> = {
+  customer: "klant", partner: "partner", competitor: "concurrent", manual: "handmatig", unsubscribe: "afgemeld", bounce: "bounce", complaint: "spamklacht",
+};
 
 async function safe<T>(fn: () => Promise<T>): Promise<T | string> {
   try { return await fn(); } catch (e) { return e instanceof Error ? e.message : String(e); }
@@ -85,10 +93,11 @@ async function ApolloTables() {
 
 export default async function Settings({ searchParams }: PageProps<"/settings">) {
   const sp = await searchParams;
-  const [mbs, sent, supp] = await Promise.all([
+  const [mbs, sent, supp, stuck] = await Promise.all([
     db().select().from(schema.mailboxes).orderBy(schema.mailboxes.createdAt),
     sentTodayByMailbox(),
-    db().select().from(schema.suppressions).orderBy(desc(schema.suppressions.createdAt)).limit(100),
+    db().select().from(schema.suppressions).orderBy(desc(schema.suppressions.createdAt)).limit(200),
+    stuckSends(),
   ]);
   const sentToday = Object.fromEntries(sent.map((r) => [r.mailboxId, r.n]));
   // Past het volume? Bij volle reeksen verstuurt een campagne per dag ±(nieuwe per dag × mails per persoon).
@@ -103,7 +112,18 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
     <>
       <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Instellingen</h1>
       {typeof sp.gmail === "string" && <div className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-200">✓ {sp.gmail} is gekoppeld. Vul hieronder je afzendernaam en handtekening in.</div>}
-      {typeof sp.gmail_error === "string" && <div className="rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-200">Gmail koppelen mislukte: {sp.gmail_error}</div>}
+      {typeof sp.gmail_error === "string" && <div className="rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-200">Gmail koppelen mislukte: {sp.gmail_error.slice(0, 200)}</div>}
+      {authSecretWeak() && <div className="rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-200">⚠︎ AUTH_SECRET is korter dan 32 tekens: de login is dan makkelijker te kraken. Zet in Vercel een nieuwe lange waarde (bv. via <code>openssl rand -base64 48</code>). Let op: daarna moet iedereen opnieuw inloggen en moet je Gmail opnieuw koppelen.</div>}
+      {stuck.length > 0 && <Card title={`⚠︎ ${stuck.length} verzending${stuck.length === 1 ? "" : "en"} controleren`}>
+        <p className="mb-3 text-sm text-muted">Bij deze mensen ging er iets mis rond het versturen. Om nooit dubbel te mailen, probeert het CRM het niet vanzelf opnieuw. Kijk in Gmail → Verzonden of de mail weg is en kies.</p>
+        <Table head={["Contact", "Wat er gebeurde", ""]} rows={stuck.map(({ e, c }) => [
+          <a key="c" href={`/people/${c.id}`} className="underline-offset-2 hover:underline">{[c.firstName, c.lastName].filter(Boolean).join(" ")} · {c.email}</a>,
+          <span key="e" className="text-xs text-muted">{e.error ?? "verzending gestart, niet afgerond"}</span>,
+          <div key="a" className="flex gap-2">
+            <form action={resolveStuckSend}><input type="hidden" name="enrollmentId" value={e.id} /><input type="hidden" name="outcome" value="sent" /><Button variant="ghost">Is verstuurd</Button></form>
+            <form action={resolveStuckSend}><input type="hidden" name="enrollmentId" value={e.id} /><input type="hidden" name="outcome" value="retry" /><Button variant="ghost" confirm="Zeker weten dat hij NIET in Gmail → Verzonden staat? Dan gaat hij opnieuw de deur uit.">Niet verstuurd: opnieuw</Button></form>
+          </div>])} />
+      </Card>}
       <Card title="Gmail – versturen vanuit je eigen adres" right={process.env.GOOGLE_CLIENT_ID
         ? <a href="/api/google/auth" className="vibe-bg rounded-lg px-3.5 py-2 text-sm font-semibold text-white">{mbs.length ? "+ Nog een adres koppelen" : "Koppel Gmail"}</a>
         : <span className="text-xs text-warn">Eerst GOOGLE_CLIENT_ID/SECRET instellen (zie hieronder)</span>}>
@@ -112,12 +132,14 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
             <form key={m.id} action={updateMailbox} className="grid gap-3 rounded-xl border border-line p-4 md:grid-cols-[1fr_1fr_1fr_110px]">
               <input type="hidden" name="mailboxId" value={m.id} />
               <div className="md:col-span-4 flex flex-wrap items-center gap-3 text-sm"><b>{m.email}</b>
-                <span className="text-xs text-muted">vandaag {sentToday[m.id] ?? 0}/{m.dailyLimit} verstuurd · inbox gelezen {m.lastSyncAt ? m.lastSyncAt.toLocaleString("nl-NL", { timeStyle: "short", dateStyle: "short" }) : "nog niet"}</span>
+                <span className="text-xs text-muted">vandaag {sentToday[m.id] ?? 0}/{m.dailyLimit} verstuurd · inbox gelezen {m.lastSyncAt ? m.lastSyncAt.toLocaleString("nl-NL", { timeStyle: "short", dateStyle: "short", timeZone: "Europe/Amsterdam" }) : "nog niet"}</span>
+                {!m.active && <span className="rounded-full bg-amber-400/10 px-2 py-0.5 text-xs text-amber-200">op pauze</span>}
                 <label className="ml-auto flex items-center gap-2 text-xs text-muted"><input type="checkbox" name="active" defaultChecked={m.active} /> actief</label></div>
               <Field label="Afzendernaam" name="fromName" defaultValue={m.fromName} placeholder="Kevin" />
               <Field label="Eigenaar (loginnaam, krijgt de LinkedIn-taken)" name="owner" defaultValue={m.owner} placeholder={m.email.split("@")[0]} />
               <Field label="Handtekening (platte tekst, kort)" name="signature" textarea rows={2} defaultValue={m.signature} placeholder={"Kevin\nblablabuild"} />
               <Field label="Max per dag" name="dailyLimit" type="number" defaultValue={m.dailyLimit} />
+              {m.lastError && <div className="md:col-span-4 rounded-lg bg-red-400/10 px-3 py-2 text-xs text-red-200">⚠︎ {m.lastError}{m.lastErrorAt ? ` (${m.lastErrorAt.toLocaleString("nl-NL", { timeStyle: "short", dateStyle: "short", timeZone: "Europe/Amsterdam" })})` : ""}. Zolang de inbox niet gelezen kan worden, verstuurt dit adres niets.</div>}
               <div className="md:col-span-4"><Button variant="ghost">Opslaan</Button></div>
             </form>))}
             {demand > 0 && <div className={`rounded-lg px-3 py-2 text-xs ${demand > capacity ? "bg-amber-400/10 text-amber-200" : "bg-white/[0.03] text-muted"}`}>
@@ -130,7 +152,7 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
       <div className="grid gap-6 lg:grid-cols-[1fr_1.3fr]">
         <Card title="Configuratie (Vercel → crm → Settings → Environment Variables)">
           <Table head={["Variabele", "Waarvoor", ""]} rows={ENV.map(([k, why]) => [<code key="k" className="text-xs">{k}</code>, <span key="w" className="text-xs text-muted">{why}</span>,
-            process.env[k] || (k === "APOLLO_HOOK_FIELD_ID" && process.env.APOLLO_OPENER_FIELD_ID) || (k === "APOLLO_API_KEY" && process.env.APOLLO_KEY) ? <span key="s" className="text-good">✓</span> : <span key="s" className="text-bad">✗</span>])} />
+            process.env[k] || (k === "APOLLO_HOOK_FIELD_ID" && process.env.APOLLO_OPENER_FIELD_ID) || (k === "APOLLO_KEY" && process.env.APOLLO_API_KEY) ? <span key="s" className="text-good">✓</span> : <span key="s" className="text-bad">✗</span>])} />
         </Card>
         <Card title="Zo koppel je alles">
           <div className="space-y-5">{STEPS.map(([title, items]) => (
@@ -142,9 +164,22 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
       <Suspense fallback={<div className="grid gap-6 md:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="h-40 animate-pulse rounded-2xl border border-line bg-panel" />)}</div>}>
         <ApolloTables />
       </Suspense>
+      <div id="suppressie" />
       <Card title="Suppressielijst (nooit mailen)">
-        <form action={addSuppression} className="mb-4 flex items-end gap-2"><div className="flex-1"><Field label="E-mail of domein (bv. klanten, partners, concurrenten)" name="value" /></div><Button>Toevoegen</Button></form>
-        <Table head={["E-mail", "Domein", "Reden", "Sinds"]} rows={supp.map((s) => [s.email ?? "–", s.domain ?? "–", s.reason, s.createdAt.toLocaleDateString("nl-NL")])} />
+        {sp.suppressie === "ongeldig" && <p className="mb-3 rounded-lg bg-red-400/10 px-3 py-2 text-sm text-red-200">Dat is geen geldig e-mailadres of domein. Voorbeeld: jan@acme.nl of acme.nl.</p>}
+        {typeof sp.suppressie === "string" && sp.suppressie !== "ongeldig" && <p className="mb-3 rounded-lg bg-emerald-400/10 px-3 py-2 text-sm text-emerald-200">✓ {sp.suppressie.slice(0, 120)} staat op de lijst. Lopende reeksen naar dit adres of domein zijn gestopt.</p>}
+        <form action={addSuppression} className="mb-4 grid items-end gap-2 md:grid-cols-[1fr_220px_auto]">
+          <Field label="E-mail of domein (www. en https:// mogen erbij, het CRM haalt ze weg)" name="value" placeholder="acme.nl of jan@acme.nl" />
+          <label className="block text-xs text-muted"><span className="mb-1 block">Reden</span>
+            <select name="reason" className="w-full rounded-lg px-3 py-2 text-sm" defaultValue="customer">
+              <option value="customer">bestaande klant</option><option value="partner">partner</option><option value="competitor">concurrent</option><option value="manual">anders</option>
+            </select></label>
+          <Button>Toevoegen</Button>
+        </form>
+        <Table head={["E-mail", "Domein", "Reden", "Sinds", ""]} rows={supp.map((s) => [s.email ?? "–", s.domain ?? "–", REASON[s.reason] ?? s.reason, s.createdAt.toLocaleDateString("nl-NL"),
+          ["customer", "partner", "competitor", "manual"].includes(s.reason)
+            ? <form key="x" action={removeSuppression}><input type="hidden" name="id" value={s.id} /><button className="text-xs text-faint hover:text-bad" title="Van de lijst halen">verwijderen</button></form>
+            : <span key="x" className="text-xs text-faint" title="Afmeldingen, bounces en klachten blijven altijd staan">vast</span>])} />
       </Card>
     </>
   );

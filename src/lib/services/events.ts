@@ -69,10 +69,13 @@ async function contactContext(contactId: string) {
  */
 export async function handleReply(input: { contactId: string; text: string; subject?: string; source: string; externalId?: string; enrollmentId?: string | null }) {
   const d = db();
+  // Altijd eerst stoppen, ook als de classificatie hierna misgaat (of al eerder verwerkt is).
+  await stopSequence(input.contactId, "replied");
   const ev = await recordEvent({ contactId: input.contactId, type: "replied", source: input.source, externalId: input.externalId, enrollmentId: input.enrollmentId, payload: { text: input.text.slice(0, 5000), subject: input.subject } });
   if (!ev) return null; // al verwerkt
   const ctx = await contactContext(input.contactId);
-  const cls = await classifyReply(input.text, { subject: input.subject, companyName: ctx.company?.name });
+  const cls = await classifyReply(input.text, { subject: input.subject, companyName: ctx.company?.name })
+    .catch(async (err) => { await stopCompany(input.contactId, "replied"); throw err; }); // geen label: veilig kiezen
   await d.insert(replyClassifications).values({ eventId: ev.id, label: cls.label, confidence: cls.confidence, summary: cls.summary, suggestedNextStep: cls.suggested_next_step, reason: cls.reason === "none" ? null : cls.reason });
   // Afwezig of verkeerde persoon: de collega (founder/CTO) loopt gewoon door. Anders stopt het hele bedrijf.
   if (cls.label === "ooo" || cls.label === "wrong_person") await stopSequence(input.contactId, "replied");
@@ -98,8 +101,10 @@ export async function handleReply(input: { contactId: string; text: string; subj
 /** Vibe check ingepland (bijv. via Cal.com/Calendly webhook of handmatig). */
 export async function handleMeetingBooked(input: { email: string; startsAt?: string; source: string; externalId?: string; payload?: Record<string, unknown> }) {
   const d = db();
-  const [c] = await d.select().from(contacts).where(eq(contacts.email, input.email.toLowerCase())).limit(1);
-  const ev = await recordEvent({ contactId: c?.id ?? null, type: "meeting_booked", source: input.source, externalId: input.externalId, payload: { ...input.payload, startsAt: input.startsAt, email: input.email } });
+  const [c] = await d.select().from(contacts).where(eq(contacts.email, input.email.trim().toLowerCase())).limit(1);
+  // Geboekt = gesprek loopt: niemand bij dit bedrijf krijgt nog een opvolgmail.
+  if (c) await stopCompany(c.id, "replied");
+  const ev = await recordEvent({ contactId: c?.id ?? null, type: "meeting_booked", source: input.source, externalId: input.externalId, enrollmentId: c ? await findEnrollment(c.id) : null, payload: { ...input.payload, startsAt: input.startsAt, email: input.email } });
   if (!ev) return;
   if (ev.companyId) await onFreeScanMeeting(ev.companyId, input.startsAt);
   const ctx = c ? await contactContext(c.id) : null;

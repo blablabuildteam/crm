@@ -250,6 +250,8 @@ export const variants = pgTable("variants", {
   /** Voor welke rol: founder (zakelijk) en/of tech (CTO). Leeg = iedereen. founder_tech telt voor allebei. */
   roles: text("roles").array().notNull().default([]),
   active: boolean("active").notNull().default(true),
+  /** Wanneer deze variant (weer) aanging: vangrails tellen alleen afmeldingen daarna. */
+  activatedAt: timestamp("activated_at", { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("variants_campaign_key_uq").on(t.campaignId, t.key)]);
 
@@ -269,6 +271,10 @@ export const enrollments = pgTable("enrollments", {
   gmailThreadId: text("gmail_thread_id"),
   lastRfcMessageId: text("last_rfc_message_id"),
   subject: text("subject"),
+  /** Mislukte verzendpogingen voor de huidige stap (na 3 → failed). */
+  attempts: integer("attempts").notNull().default(0),
+  /** Gezet zodra een mail "geclaimd" is om te versturen (status sending); blijft staan als het afronden misging. */
+  sendingAt: timestamp("sending_at", { withTimezone: true }),
   enrolledAt: timestamp("enrolled_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("enrollments_contact_campaign_uq").on(t.contactId, t.campaignId), index("enrollments_next_send_idx").on(t.nextSendAt)]);
 
@@ -341,6 +347,11 @@ export const mailboxes = pgTable("mailboxes", {
   dailyLimit: integer("daily_limit").notNull().default(60),
   active: boolean("active").notNull().default(true),
   lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
+  /** Laatste fout bij lezen of versturen (bv. token ingetrokken). Leeg = alles in orde. */
+  lastError: text("last_error"),
+  lastErrorAt: timestamp("last_error_at", { withTimezone: true }),
+  /** Wanneer deze mailbox (weer) aanging: vangrails tellen alleen bounces daarna. */
+  activatedAt: timestamp("activated_at", { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("mailboxes_email_uq").on(t.email)]);
 
@@ -397,3 +408,25 @@ export const messages = pgTable("messages", {
   index("messages_thread_idx").on(t.gmailThreadId),
   index("messages_contact_idx").on(t.contactId),
 ]);
+
+/** Inlogpogingen, voor de rem op raden (per IP en per gebruikersnaam). Oude regels ruimt de login zelf op. */
+export const loginAttempts = pgTable("login_attempts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ip: text("ip"),
+  username: text("username"),
+  ok: boolean("ok").notNull(),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("login_attempts_ip_idx").on(t.ip, t.at), index("login_attempts_user_idx").on(t.username, t.at)]);
+
+/** Korte vergrendelingen (bv. één mail-cron tegelijk). Werkt ook met Neon HTTP, waar sessie-locks niet bestaan. */
+export const locks = pgTable("locks", {
+  name: text("name").primaryKey(),
+  until: timestamp("until", { withTimezone: true }).notNull(),
+});
+
+/** Inkomende Gmail-berichten die we al bekeken en bewust genegeerd hebben (geen prospect). Alleen het id, geen inhoud. */
+export const seenMessages = pgTable("seen_messages", {
+  gmailMessageId: text("gmail_message_id").primaryKey(),
+  mailboxId: uuid("mailbox_id"),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+});

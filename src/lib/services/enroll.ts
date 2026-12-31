@@ -1,9 +1,11 @@
-import { and, eq, inArray, isNotNull, notExists, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, notExists, notInArray, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import * as apollo from "@/lib/apollo";
 import { pickVariant } from "@/lib/variants";
 import { colleagueOf, ensureRefCode, usedVars } from "@/lib/vars";
 import { addBusinessDays } from "@/lib/schedule";
+import { withLock } from "@/lib/lock";
+import { SECURITY_PATTERN } from "@/lib/exclusions";
 
 const { campaigns, variants, variantSteps, enrollments, contacts, companies, targetGroupMembers, suppressions, events, mailboxes } = schema;
 
@@ -13,6 +15,11 @@ const { campaigns, variants, variantSteps, enrollments, contacts, companies, tar
  * Respecteert campaign.dailyNewContactLimit.
  */
 export async function enrollNextBatch(campaignId: string) {
+  const r = await withLock("enroll", 240, () => enrollLocked(campaignId));
+  return r.ran ? r.result : { enrolled: 0, skipped: "er loopt al een inschrijving, probeer het zo opnieuw" };
+}
+
+async function enrollLocked(campaignId: string) {
   const d = db();
   const [campaign] = await d.select().from(campaigns).where(eq(campaigns.id, campaignId));
   if (!campaign) throw new Error("Campagne niet gevonden");
@@ -53,7 +60,13 @@ export async function enrollNextBatch(campaignId: string) {
       inArray(contacts.stage, ["sourced"]),
       allRequireHook ? isNotNull(contacts.hook) : undefined,
       notExists(d.select({ x: sql`1` }).from(enrollments).where(eq(enrollments.contactId, contacts.id))),
-      notExists(d.select({ x: sql`1` }).from(suppressions).where(or(eq(suppressions.email, contacts.email), eq(suppressions.domain, companies.domain)))),
+      notExists(d.select({ x: sql`1` }).from(suppressions).where(or(
+        eq(suppressions.email, sql`lower(${contacts.email})`), eq(suppressions.domain, companies.domain),
+        eq(suppressions.domain, sql`split_part(lower(${contacts.email}), '@', 2)`)))),
+      // Bedrijf zelf al verder in de funnel (klant, gesprek, afgemeld): nooit koud mailen.
+      notInArray(companies.stage, ["positive", "vibe_check", "proposal", "won", "lost", "do_not_contact"]),
+      // Vangnet: security-/pentestbedrijven nooit, ook als ze via een andere weg binnenkwamen.
+      sql`not (coalesce(${companies.name}, '') || ' ' || coalesce(${companies.industry}, '') || ' ' || coalesce(${companies.enrichment}->>'keywords', '') || ' ' || coalesce(${companies.enrichment}->>'description', '')) ~* ${SECURITY_PATTERN}`,
       sql`not exists (select 1 from contacts c2 left join enrollments e2 on e2.contact_id = c2.id where c2.company_id = ${companies.id}
         and (e2.status in ('replied','scanned','stopped_colleague') or c2.stage in ('positive','vibe_check','proposal','won','lost','do_not_contact')))`,
     ))
@@ -125,10 +138,11 @@ export async function enrollNextBatch(campaignId: string) {
       // Tweede persoon bij hetzelfde bedrijf: 2 werkdagen later, zodat ze niet tegelijk een mail krijgen.
       const second = companiesWithEnrollment.has(company.id);
       companiesWithEnrollment.add(company.id);
-      await d.insert(enrollments).values({
+      const inserted = await d.insert(enrollments).values({
         contactId: contact.id, campaignId, variantId, hookSnapshot: contact.hook, status: "active", mailboxId: pickMailbox(company.id),
         nextStepNo: 1, nextSendAt: second ? addBusinessDays(new Date(), 2) : new Date(Date.now() + Math.floor(Math.random() * 90) * 60 * 1000),
-      });
+      }).onConflictDoNothing().returning({ id: enrollments.id });
+      if (!inserted.length) continue;
       stats.find((st) => st.id === variantId)!.sent++;
       enrolled++;
       continue;

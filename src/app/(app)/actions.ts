@@ -9,7 +9,7 @@ import { applyLearning, runLearningReport } from "@/lib/services/learn";
 import { enrollNextBatch } from "@/lib/services/enroll";
 import { handleReply, recordEvent, advanceStage, findEnrollment } from "@/lib/services/events";
 import { syncApollo } from "@/lib/services/sync";
-import { completeTask, materializeTasks, addFollowupTask } from "@/lib/services/tasks";
+import { completeTask, addFollowupTask } from "@/lib/services/tasks";
 import { refreshSignals, recomputeCompany } from "@/lib/services/signals";
 import { STARTER_VARIANTS } from "@/lib/starter";
 import { startVibeCheck, SIGNED_STAGES } from "@/lib/services/vibecheck";
@@ -22,14 +22,19 @@ import { ANGLES, MAX_STEPS } from "@/lib/angles";
 import { runCompanyResearch, draftHook, approveHook } from "@/lib/services/research";
 import { checkDraft, type DraftCheck } from "@/lib/ai";
 import { lintDraft, type FormatKey, type LintResult } from "@/lib/playbook";
-import { cookies } from "next/headers";
-import { readSession, SESSION_COOKIE } from "@/lib/session";
+import { requireUser } from "@/lib/auth";
+import { normDomain, normEmail } from "@/lib/domain";
+import { stopCompany, stopSequence } from "@/lib/services/stop";
 
-async function currentUser() {
-  return (await readSession((await cookies()).get(SESSION_COOKIE)?.value))?.u ?? "onbekend";
-}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Let op: elke geëxporteerde functie hier is een publiek POST-endpoint. Begin ALTIJD met `await requireUser()`
+// (tests/integration/actions-auth.test.ts controleert dat).
 
 const str = (f: FormData, k: string) => { const v = f.get(k); return typeof v === "string" && v.trim() ? v.trim() : null; };
+const validDate = (v: string | null) => { const d = v ? new Date(v) : null; return d && !isNaN(d.getTime()) ? d : undefined; };
+/** Geheel getal binnen grenzen; leeg of onzin → standaardwaarde. */
+const int = (v: string | null, fallback: number, min: number, max: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) && v !== null ? Math.max(min, Math.min(max, n)) : fallback; };
 
 function parseJson(text: string | null) {
   if (!text) return {};
@@ -37,6 +42,7 @@ function parseJson(text: string | null) {
 }
 
 export async function createTargetGroup(f: FormData) {
+  await requireUser();
   const [g] = await db().insert(schema.targetGroups).values({
     name: str(f, "name") ?? "Naamloze doelgroep",
     description: str(f, "description"),
@@ -47,6 +53,7 @@ export async function createTargetGroup(f: FormData) {
 }
 
 export async function createListGroup(f: FormData) {
+  await requireUser();
   const list = parseList(str(f, "list") ?? "");
   if (!list.length) throw new Error("Plak minstens één bedrijf of domein");
   const name = str(f, "name") ?? "Eigen lijst";
@@ -60,6 +67,7 @@ export async function createListGroup(f: FormData) {
 
 /** Regels toevoegen aan een bestaande lijst-doelgroep (dubbele worden overgeslagen). */
 export async function appendToList(f: FormData) {
+  await requireUser();
   const id = str(f, "targetGroupId")!;
   const [g] = await db().select().from(schema.targetGroups).where(eq(schema.targetGroups.id, id));
   const have = new Set((g?.importList ?? []).map((x) => x.q.toLowerCase()));
@@ -70,8 +78,9 @@ export async function appendToList(f: FormData) {
 }
 
 export async function runSourcing(f: FormData) {
+  await requireUser();
   const id = str(f, "targetGroupId")!;
-  const pages = Math.min(10, Math.max(1, Number(str(f, "pages") ?? 1)));
+  const pages = int(str(f, "pages"), 1, 1, 10);
   let q: string;
   try {
     const r = await sourceTargetGroup(id, { pages, reveal: str(f, "reveal") === "on" });
@@ -86,6 +95,7 @@ export async function runSourcing(f: FormData) {
 
 /** Begint de doelgroep weer bij Apollo-pagina 1 (bv. na een maand: nieuwe bedrijven). Bestaande bedrijven blijven staan. */
 export async function resetSourcing(f: FormData) {
+  await requireUser();
   const id = str(f, "targetGroupId")!;
   await db().update(schema.targetGroups).set({ sourcedPages: 0 }).where(eq(schema.targetGroups.id, id));
   revalidatePath(`/target-groups/${id}`);
@@ -93,6 +103,7 @@ export async function resetSourcing(f: FormData) {
 
 /** Doelgroep weg (bedrijven en contacten blijven in het CRM). Niet als er een campagne aan hangt. */
 export async function deleteTargetGroup(f: FormData) {
+  await requireUser();
   const id = str(f, "targetGroupId")!;
   const [c] = await db().select({ id: schema.campaigns.id }).from(schema.campaigns).where(eq(schema.campaigns.targetGroupId, id)).limit(1);
   if (c) redirect(`/target-groups/${id}?sourcefout=${encodeURIComponent("Er hangt een campagne aan deze doelgroep; verwijder of verplaats die eerst")}`);
@@ -102,10 +113,11 @@ export async function deleteTargetGroup(f: FormData) {
 }
 
 export async function createCampaign(f: FormData) {
+  await requireUser();
   const [c] = await db().insert(schema.campaigns).values({
     name: str(f, "name") ?? "Nieuwe campagne",
     targetGroupId: str(f, "targetGroupId"),
-    dailyNewContactLimit: Number(str(f, "dailyNewContactLimit") ?? 25),
+    dailyNewContactLimit: int(str(f, "dailyNewContactLimit"), 25, 1, 200),
     mailboxId: str(f, "mailboxId") || null,
     linkedinTiers: f.getAll("linkedinTiers").map(String).filter((t) => ["A", "B", "C"].includes(t)),
   }).returning();
@@ -130,6 +142,7 @@ async function addStarterVariants(campaignId: string) {
 }
 
 export async function upsertVariant(f: FormData) {
+  await requireUser();
   const campaignId = str(f, "campaignId")!;
   const sendVia = str(f, "sendVia") ?? "gmail";
   // Stappen 1..6: kanaal + werkdagen na vorige stap + tekst. "none" = stap weg; daarna schuiven de rest op.
@@ -138,7 +151,7 @@ export async function upsertVariant(f: FormData) {
     const channel = str(f, `ch${n}`) ?? "none";
     const body = str(f, `body${n}`) ?? "";
     if (channel === "none" || (!body && channel !== "linkedin_visit")) continue;
-    steps.push({ channel, delayDays: steps.length === 0 ? 0 : Math.max(0, Number(str(f, `delay${n}`) ?? 3)), body });
+    steps.push({ channel, delayDays: steps.length === 0 ? 0 : int(str(f, `delay${n}`), 3, 0, 60), body });
   }
   const firstMail = steps.find((x) => x.channel === "email");
   const values = {
@@ -161,40 +174,56 @@ export async function upsertVariant(f: FormData) {
 }
 
 export async function toggleVariant(f: FormData) {
+  await requireUser();
   const id = str(f, "variantId")!;
-  await db().update(schema.variants).set({ active: sql`not ${schema.variants.active}` }).where(eq(schema.variants.id, id));
+  // Weer aanzetten = nieuwe meetperiode voor de vangrails (oude afmeldingen tellen niet opnieuw mee).
+  await db().update(schema.variants).set({ active: sql`not ${schema.variants.active}`, activatedAt: sql`case when ${schema.variants.active} then ${schema.variants.activatedAt} else now() end` }).where(eq(schema.variants.id, id));
   revalidatePath(`/campaigns/${str(f, "campaignId")}`);
 }
 
 export async function setCampaignMailbox(f: FormData) {
+  await requireUser();
   const id = str(f, "campaignId")!;
   await db().update(schema.campaigns).set({
     mailboxId: str(f, "mailboxId") || null,
     linkedinTiers: f.getAll("linkedinTiers").map(String).filter((t) => ["A", "B", "C"].includes(t)),
-    dailyNewContactLimit: Math.max(1, Math.min(200, Number(str(f, "dailyNewContactLimit") ?? 25))),
+    dailyNewContactLimit: int(str(f, "dailyNewContactLimit"), 25, 1, 200),
   }).where(eq(schema.campaigns.id, id));
   revalidatePath(`/campaigns/${id}`);
 }
 
 export async function setCampaignStatus(f: FormData) {
+  await requireUser();
   const id = str(f, "campaignId")!;
-  await db().update(schema.campaigns).set({ status: str(f, "status")! }).where(eq(schema.campaigns.id, id));
+  const status = str(f, "status");
+  if (!status || !["draft", "active", "paused", "done"].includes(status)) return;
+  await db().update(schema.campaigns).set({ status }).where(eq(schema.campaigns.id, id));
   revalidatePath(`/campaigns/${id}`);
 }
 
 export async function enrollNow(f: FormData) {
+  await requireUser();
   const id = str(f, "campaignId")!;
-  await enrollNextBatch(id);
-  revalidatePath(`/campaigns/${id}`);
+  let q: string;
+  try {
+    const r = await enrollNextBatch(id);
+    q = "skipped" in r && r.skipped ? `ingeschreven=0&reden=${encodeURIComponent(r.skipped)}`
+      : `ingeschreven=${r.enrolled}${"failures" in r && r.failures?.length ? `&reden=${encodeURIComponent(`${r.failures.length} mislukt: ${r.failures[0]}`)}` : ""}`;
+  } catch (e) {
+    q = `ingeschreven=0&reden=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`;
+  }
+  redirect(`/campaigns/${id}?${q}`);
 }
 
 export async function syncNow() {
-  await syncApollo();
-  revalidatePath("/");
+  await requireUser();
+  const r = await syncApollo().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+  redirect(`/?sync=${"error" in r ? "fout" : "ok"}`);
 }
 
 /** Plak de reply-tekst uit je inbox: Claude classificeert en Slack krijgt bericht als het positief is. */
 export async function classifyPastedReply(f: FormData) {
+  await requireUser();
   const contactId = str(f, "contactId")!;
   const text = str(f, "text");
   if (text) await handleReply({ contactId, text, source: "manual", externalId: `manual:${Date.now()}`, enrollmentId: await findEnrollment(contactId) });
@@ -202,6 +231,7 @@ export async function classifyPastedReply(f: FormData) {
 }
 
 export async function addNote(f: FormData) {
+  await requireUser();
   const contactId = str(f, "contactId")!;
   const text = str(f, "text");
   if (text) await recordEvent({ contactId, type: "note", source: "manual", payload: { text } });
@@ -209,19 +239,24 @@ export async function addNote(f: FormData) {
 }
 
 export async function setStage(f: FormData) {
+  const user = await requireUser();
   const contactId = str(f, "contactId")!;
   const stage = str(f, "stage") as (typeof schema.stageEnum.enumValues)[number];
+  if (!schema.stageEnum.enumValues.includes(stage)) return;
   const d = db();
+  // Handmatig verder in de funnel (gesprek, klant, afgemeld): koude reeksen bij dit bedrijf stoppen.
+  if (!["sourced", "contacted", "engaged"].includes(stage)) await stopCompany(contactId, stage === "do_not_contact" || stage === "lost" ? "stopped" : "replied");
   // Eerst vooruitzetten (persoon én bedrijf), daarna de persoon precies op de gekozen fase, ook als dat een stap terug is.
   // Verloren of niet mailen geldt voor deze persoon; het bedrijf sluit je op de bedrijfspagina.
   if (stage !== "lost" && stage !== "do_not_contact") await advanceStage(contactId, stage);
   await d.update(schema.contacts).set({ stage, updatedAt: sql`now()` }).where(eq(schema.contacts.id, contactId));
-  await recordEvent({ contactId, type: "stage_change", source: "manual", payload: { stage, by: await currentUser() } });
+  await recordEvent({ contactId, type: "stage_change", source: "manual", payload: { stage, by: user } });
   revalidatePath(`/people/${contactId}`);
 }
 
 /** Fase en waarde van een bedrijf (de deal). De mensen gaan mee vooruit, nooit terug. */
 export async function setCompanyStage(f: FormData) {
+  const user = await requireUser();
   const companyId = str(f, "companyId")!;
   const stage = schema.stageEnum.enumValues.find((s) => s === str(f, "stage"));
   if (!stage) return;
@@ -232,7 +267,7 @@ export async function setCompanyStage(f: FormData) {
   if (!co) return;
   await d.update(schema.companies).set({ stage, dealValue, updatedAt: sql`now()` }).where(eq(schema.companies.id, companyId));
   if (co.stage !== stage) {
-    await d.insert(schema.events).values({ companyId, type: "stage_change", source: "manual", payload: { stage, from: co.stage, by: await currentUser() } });
+    await d.insert(schema.events).values({ companyId, type: "stage_change", source: "manual", payload: { stage, from: co.stage, by: user } });
     if (["proposal", "won", "lost", "do_not_contact"].includes(stage)) await closeFreeScanTasks(companyId);
     const email = co.websiteRequest?.email;
     if (email && ["positive", "vibe_check", "proposal", "won"].includes(stage)) {
@@ -245,13 +280,25 @@ export async function setCompanyStage(f: FormData) {
 }
 
 export async function addSuppression(f: FormData) {
+  await requireUser();
   const v = str(f, "value");
-  if (!v) return;
-  await db().insert(schema.suppressions).values(v.includes("@") ? { email: v.toLowerCase(), reason: "manual" } : { domain: v.toLowerCase(), reason: "manual" });
-  revalidatePath("/settings");
+  const reason = str(f, "reason") ?? "manual";
+  const email = v?.includes("@") && !v.includes("/") ? normEmail(v) : null;
+  const domain = email ? null : normDomain(v);
+  if (!email && !domain) redirect("/settings?suppressie=ongeldig#suppressie");
+  const d = db();
+  const [exists] = await d.select({ id: schema.suppressions.id }).from(schema.suppressions)
+    .where(email ? eq(schema.suppressions.email, email) : eq(schema.suppressions.domain, domain!)).limit(1);
+  if (!exists) await d.insert(schema.suppressions).values(email ? { email, reason } : { domain, reason });
+  // Lopende reeksen naar dit adres of domein stoppen meteen (niet pas bij de volgende verzendpoging).
+  const hit = await d.select({ id: schema.contacts.id }).from(schema.contacts).leftJoin(schema.companies, eq(schema.companies.id, schema.contacts.companyId))
+    .where(email ? eq(schema.contacts.email, email) : sql`${schema.companies.domain} = ${domain} or split_part(${schema.contacts.email}, '@', 2) = ${domain}`);
+  for (const c of hit) await stopSequence(c.id, "stopped");
+  redirect(`/settings?suppressie=${encodeURIComponent(email ?? domain!)}#suppressie`);
 }
 
 export async function saveCompanyFields(f: FormData) {
+  await requireUser();
   const id = str(f, "companyId")!;
   await db().update(schema.companies).set({
     trigger: str(f, "trigger"), triggerType: str(f, "triggerType"), triggerUrl: str(f, "triggerUrl"),
@@ -262,6 +309,7 @@ export async function saveCompanyFields(f: FormData) {
 }
 
 export async function researchCompanyAction(f: FormData) {
+  await requireUser();
   const id = str(f, "companyId")!;
   await runCompanyResearch(id);
   revalidatePath(`/companies/${id}`);
@@ -269,6 +317,7 @@ export async function researchCompanyAction(f: FormData) {
 }
 
 export async function draftHookAction(f: FormData) {
+  await requireUser();
   const id = str(f, "contactId")!;
   await draftHook(id, (str(f, "format") as FormatKey) ?? undefined);
   revalidatePath(`/people/${id}`);
@@ -276,14 +325,16 @@ export async function draftHookAction(f: FormData) {
 }
 
 export async function approveHookAction(f: FormData) {
+  const user = await requireUser();
   const id = str(f, "contactId")!;
   const hook = str(f, "hook");
-  if (hook) await approveHook(id, hook, await currentUser());
+  if (hook) await approveHook(id, hook, user);
   revalidatePath(`/people/${id}`);
   revalidatePath("/research");
 }
 
 export async function savePersonNotes(f: FormData) {
+  await requireUser();
   const id = str(f, "contactId")!;
   await db().update(schema.contacts).set({ notes: str(f, "notes"), updatedAt: sql`now()` }).where(eq(schema.contacts.id, id));
   revalidatePath(`/people/${id}`);
@@ -291,6 +342,7 @@ export async function savePersonNotes(f: FormData) {
 
 export type CheckState = { lint?: LintResult; ai?: DraftCheck; error?: string; text?: string };
 export async function checkDraftAction(_prev: CheckState, f: FormData): Promise<CheckState> {
+  await requireUser();
   const text = str(f, "text") ?? "";
   const lint = lintDraft(text, { template: f.get("template") === "1" });
   if (f.get("deep") !== "1") return { lint, text };
@@ -302,23 +354,20 @@ export async function checkDraftAction(_prev: CheckState, f: FormData): Promise<
 }
 
 export async function updateMailbox(f: FormData) {
+  await requireUser();
   const id = str(f, "mailboxId")!;
+  const active = f.get("active") === "on";
   await db().update(schema.mailboxes).set({
     fromName: str(f, "fromName"), signature: str(f, "signature"), owner: str(f, "owner")?.toLowerCase() ?? null,
-    dailyLimit: Math.max(1, Math.min(200, Number(str(f, "dailyLimit") ?? 60))), active: f.get("active") === "on",
+    dailyLimit: int(str(f, "dailyLimit"), 60, 1, 200), active,
+    // Weer aanzetten = nieuwe meetperiode voor de bounce-vangrail.
+    activatedAt: active ? sql`case when ${schema.mailboxes.active} then ${schema.mailboxes.activatedAt} else now() end` : schema.mailboxes.activatedAt,
   }).where(eq(schema.mailboxes.id, id));
   revalidatePath("/settings");
 }
 
-export async function runMailNow() {
-  const { syncInbox, sendDue } = await import("@/lib/services/mail");
-  await syncInbox();
-  await materializeTasks();
-  await sendDue();
-  revalidatePath("/");
-}
-
 export async function completeTaskAction(f: FormData) {
+  await requireUser();
   await completeTask(str(f, "taskId")!, str(f, "outcome") ?? "done");
   const back = str(f, "back");
   if (back?.startsWith("/companies/")) revalidatePath(back);
@@ -326,13 +375,15 @@ export async function completeTaskAction(f: FormData) {
 }
 
 export async function addTaskAction(f: FormData) {
+  await requireUser();
   const contactId = str(f, "contactId");
-  await addFollowupTask({ contactId, companyId: str(f, "companyId"), title: str(f, "title") ?? "Opvolgen", body: str(f, "body") ?? undefined, dueAt: str(f, "dueAt") ? new Date(str(f, "dueAt")!) : undefined });
+  await addFollowupTask({ contactId, companyId: str(f, "companyId"), title: str(f, "title") ?? "Opvolgen", body: str(f, "body") ?? undefined, dueAt: validDate(str(f, "dueAt")) });
   revalidatePath("/today");
   if (contactId) revalidatePath(`/people/${contactId}`);
 }
 
 export async function setLinkedinStatus(f: FormData) {
+  await requireUser();
   const contactId = str(f, "contactId")!;
   await db().update(schema.contacts).set({ linkedinStatus: str(f, "status") }).where(eq(schema.contacts.id, contactId));
   revalidatePath(`/people/${contactId}`);
@@ -340,6 +391,7 @@ export async function setLinkedinStatus(f: FormData) {
 
 /** DNS-mailcheck + labels + tier voor één bedrijf of een hele doelgroep. */
 export async function refreshSignalsAction(f: FormData) {
+  await requireUser();
   const companyId = str(f, "companyId");
   const groupId = str(f, "targetGroupId");
   const ids = companyId ? [companyId] : groupId
@@ -351,6 +403,7 @@ export async function refreshSignalsAction(f: FormData) {
 }
 
 export async function saveCompanySegment(f: FormData) {
+  await requireUser();
   const id = str(f, "companyId")!;
   const tier = str(f, "tier");
   const labels = (str(f, "labels") ?? "").split(",").map((l) => l.trim().toLowerCase()).filter(Boolean);
@@ -361,6 +414,7 @@ export async function saveCompanySegment(f: FormData) {
 }
 
 export async function createTargetGroupFromPreset(f: FormData) {
+  await requireUser();
   const p = PRESETS[str(f, "preset")!];
   if (!p) throw new Error("Onbekend recept");
   // Bestaat dit recept al als doelgroep? Dan daarheen, geen tweede (lege) groep.
@@ -373,13 +427,14 @@ export async function createTargetGroupFromPreset(f: FormData) {
 }
 
 export async function startVibeCheckAction(f: FormData) {
+  const user = await requireUser();
   const id = str(f, "companyId")!;
   let q: string;
   try {
     if (f.get("confirm") !== "on") throw new Error("Vink aan dat de klant getekend heeft en toestemming gaf.");
     const level = str(f, "level") === "2" ? 2 : 1;
     if (level === 2 && f.get("confirmActive") !== "on") throw new Error("Niveau 2 (actief) alleen als de klant daar expliciet voor tekende: vink dat aan.");
-    await startVibeCheck(id, { level, agreementDate: str(f, "agreementDate") ?? "", agreementRef: str(f, "agreementRef"), startedBy: await currentUser() });
+    await startVibeCheck(id, { level, agreementDate: str(f, "agreementDate") ?? "", agreementRef: str(f, "agreementRef"), startedBy: user });
     q = "vc=gestart";
   } catch (e) {
     q = `vcfout=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`;
@@ -390,11 +445,12 @@ export async function startVibeCheckAction(f: FormData) {
 
 /** Gratis pre-scan starten op basis van de aanvraag (met toestemming) via de website. */
 export async function startPrescanAction(f: FormData) {
+  const user = await requireUser();
   const id = str(f, "companyId")!;
   const back = str(f, "back") ?? `/companies/${id}`;
   let q: string;
   try {
-    await startVibeCheck(id, { level: 1, agreementDate: "", startedBy: await currentUser(), prescan: { ownershipVerified: f.get("ownershipVerified") === "on" } });
+    await startVibeCheck(id, { level: 1, agreementDate: "", startedBy: user, prescan: { ownershipVerified: f.get("ownershipVerified") === "on" } });
     q = "vc=gestart";
   } catch (e) {
     q = `vcfout=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`;
@@ -405,6 +461,7 @@ export async function startPrescanAction(f: FormData) {
 
 /** Vervolg op de uitslag van de gratis scan: gesprek vastleggen, voorstel gestuurd, of afgevallen. */
 export async function freeScanStepAction(f: FormData) {
+  const user = await requireUser();
   const id = str(f, "companyId")!;
   const back = str(f, "back") ?? `/companies/${id}`;
   const step = str(f, "step");
@@ -415,9 +472,9 @@ export async function freeScanStepAction(f: FormData) {
       if (!startsAt) throw new Error("Vul in wanneer het gesprek is.");
       const [co] = await db().select().from(schema.companies).where(eq(schema.companies.id, id));
       if (!co?.websiteRequest) throw new Error("Geen aanvraag gevonden bij dit bedrijf.");
-      await handleMeetingBooked({ email: co.websiteRequest.email, startsAt, source: "manual", externalId: `freescan:${id}:${startsAt}`, payload: { by: await currentUser() } });
+      await handleMeetingBooked({ email: co.websiteRequest.email, startsAt, source: "manual", externalId: `freescan:${id}:${startsAt}`, payload: { by: user } });
     } else if (step === "proposal" || step === "lost") {
-      await closeFreeScan(id, step, await currentUser());
+      await closeFreeScan(id, step, user);
     }
   } catch (e) {
     q = `vcfout=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`;
@@ -428,6 +485,7 @@ export async function freeScanStepAction(f: FormData) {
 
 /** Nieuwe Vibe Check voor een klant die getekend heeft: bedrijf (en contact) aanmaken of vinden, fase Vibe check, scan starten. */
 export async function newVibeCheckAction(f: FormData) {
+  const user = await requireUser();
   let q: string;
   try {
     if (f.get("confirm") !== "on") throw new Error("Vink aan dat de klant getekend heeft en toestemming gaf.");
@@ -444,7 +502,7 @@ export async function newVibeCheckAction(f: FormData) {
       await d.insert(schema.contacts).values({ companyId: co.id, email, emailStatus: "verified", firstName: first || null, lastName: rest.join(" ") || null, lawfulBasis: "klant (opdracht getekend)" }).onConflictDoNothing();
     }
     if (!SIGNED_STAGES.includes(co.stage)) await d.update(schema.companies).set({ stage: "vibe_check" }).where(eq(schema.companies.id, co.id));
-    await startVibeCheck(co.id, { level, agreementDate: str(f, "agreementDate") ?? "", agreementRef: str(f, "agreementRef"), startedBy: await currentUser() });
+    await startVibeCheck(co.id, { level, agreementDate: str(f, "agreementDate") ?? "", agreementRef: str(f, "agreementRef"), startedBy: user });
     q = `vc=gestart&bedrijf=${co.id}`;
   } catch (e) {
     q = `vcfout=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`;
@@ -454,22 +512,44 @@ export async function newVibeCheckAction(f: FormData) {
 }
 
 export async function applyLearningAction(f: FormData) {
-  await applyLearning(str(f, "id")!, await currentUser());
+  const user = await requireUser();
+  await applyLearning(str(f, "id")!, user);
   revalidatePath("/insights");
 }
 
 export async function dismissLearning(f: FormData) {
-  await db().update(schema.learnings).set({ status: "dismissed", decidedBy: await currentUser(), decidedAt: sql`now()` }).where(eq(schema.learnings.id, str(f, "id")!));
+  const user = await requireUser();
+  await db().update(schema.learnings).set({ status: "dismissed", decidedBy: user, decidedAt: sql`now()` }).where(eq(schema.learnings.id, str(f, "id")!));
   revalidatePath("/insights");
 }
 
 export async function runLearningNow() {
+  const user = await requireUser();
   let q = "leren=klaar";
   try {
-    const r = await runLearningReport({ by: await currentUser() });
+    const r = await runLearningReport({ by: user });
     if ("skipped" in r && r.skipped) q = `leren=${encodeURIComponent(r.skipped)}`;
   } catch (e) {
     q = `leren=${encodeURIComponent(`Mislukt: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300))}`;
   }
   redirect(`/insights?${q}#leren`);
+}
+
+export async function removeSuppression(f: FormData) {
+  await requireUser();
+  const id = str(f, "id");
+  if (id && UUID.test(id)) await db().delete(schema.suppressions).where(eq(schema.suppressions.id, id));
+  revalidatePath("/settings");
+}
+
+/** Vastgelopen verzending: een mens bevestigt of de mail echt weg is (zie Gmail → Verzonden). */
+export async function resolveStuckSend(f: FormData) {
+  await requireUser();
+  const id = str(f, "enrollmentId");
+  if (!id || !UUID.test(id)) return;
+  const sent = str(f, "outcome") === "sent";
+  // Wel verstuurd: deze reeks stopt hier (veilig: liever een opvolging te weinig dan dubbel). Niet verstuurd: opnieuw in de rij.
+  await db().update(schema.enrollments).set(sent ? { status: "stopped", sendingAt: null, nextSendAt: null, error: "handmatig: verstuurd, reeks gestopt" }
+    : { status: "active", sendingAt: null, nextSendAt: sql`now()`, error: null }).where(and(eq(schema.enrollments.id, id), eq(schema.enrollments.status, "sending")));
+  revalidatePath("/settings");
 }

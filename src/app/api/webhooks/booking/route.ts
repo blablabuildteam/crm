@@ -1,12 +1,12 @@
 import { handleMeetingBooked } from "@/lib/services/events";
-import { safeEqual } from "@/lib/secrets";
+import { webhookAuthorized } from "@/lib/auth";
 
 /**
  * Vibe check geboekt. Werkt met Cal.com (BOOKING_CREATED) en met een simpele eigen payload:
  * { "email": "...", "startTime": "...", "id": "..." }.  Header: x-webhook-secret: $WEBHOOK_SECRET
  */
 export async function POST(req: Request) {
-  if (!safeEqual(req.headers.get("x-webhook-secret") ?? new URL(req.url).searchParams.get("secret"), process.env.WEBHOOK_SECRET)) {
+  if (!webhookAuthorized(req, "WEBHOOK_SECRET", { allowQuery: true })) {
     return new Response("unauthorized", { status: 401 });
   }
   type Booking = { email?: string; attendees?: { email?: string }[]; startTime?: string; uid?: string; id?: string | number; title?: string };

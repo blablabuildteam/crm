@@ -38,6 +38,11 @@ async function tokenRequest(body: Record<string, string>) {
 export const exchangeCode = (code: string, origin: string) => tokenRequest({ code, grant_type: "authorization_code", redirect_uri: oauthRedirectUri(origin) });
 export const refreshAccessToken = async (refreshToken: string) => (await tokenRequest({ refresh_token: refreshToken, grant_type: "refresh_token" })).access_token!;
 
+/** Fout van de Gmail-API, met de HTTP-status (4xx = blijvend, behalve 429; 5xx = tijdelijk). */
+export class GmailError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
 export class Gmail {
   constructor(private token: string) {}
   private async call<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -45,15 +50,20 @@ export class Gmail {
       ...init, headers: { Authorization: `Bearer ${this.token}`, "Content-Type": "application/json", ...(init.headers ?? {}) }, cache: "no-store",
     });
     const text = await res.text();
-    if (!res.ok) throw new Error(`Gmail ${res.status}: ${text.slice(0, 300)}`);
+    if (!res.ok) throw new GmailError(res.status, `Gmail ${res.status}: ${text.slice(0, 300)}`);
     return JSON.parse(text) as T;
   }
   profile() { return this.call<{ emailAddress: string; historyId: string }>("/profile"); }
   send(raw: string, threadId?: string | null) {
     return this.call<{ id: string; threadId: string }>("/messages/send", { method: "POST", body: JSON.stringify({ raw, ...(threadId ? { threadId } : {}) }) });
   }
-  list(q: string, max = 100) {
-    return this.call<{ messages?: { id: string; threadId: string }[] }>(`/messages?${new URLSearchParams({ q, maxResults: String(max) })}`);
+  list(q: string, max = 100, pageToken?: string) {
+    return this.call<{ messages?: { id: string; threadId: string }[]; nextPageToken?: string }>(`/messages?${new URLSearchParams({ q, maxResults: String(max), ...(pageToken ? { pageToken } : {}) })}`);
+  }
+  /** Het echte Message-ID van een verstuurd bericht (Gmail kan het onze vervangen); nodig voor In-Reply-To van de opvolging. */
+  async messageId(id: string) {
+    const m = await this.call<GmailMessage>(`/messages/${id}?${new URLSearchParams({ format: "metadata", metadataHeaders: "Message-ID" })}`);
+    return header(m, "Message-ID");
   }
   get(id: string) { return this.call<GmailMessage>(`/messages/${id}?format=full`); }
 }
@@ -79,14 +89,18 @@ export function plainText(m: GmailMessage): string {
   return html.replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").trim();
 }
 
-/** Haalt het geciteerde deel ("Op ... schreef ...:", "> ...") van een reply af. */
+/** Haalt het geciteerde deel ("Op ... schreef ...:", "> ...", Outlook-kop) van een reply af. */
 export function stripQuoted(text: string) {
   const lines = text.replace(/\r/g, "").split("\n");
   const out: string[] = [];
-  for (const l of lines) {
+  const intro = /(schreef|wrote|geschreven|a écrit|schrieb)\b.{0,80}:?\s*$/i;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
     if (/^\s*>/.test(l)) break;
-    if (/^(Op|On) .{5,120}(schreef|wrote).{0,60}:?\s*$/i.test(l)) break;
-    if (/^-{2,}\s*(Original Message|Oorspronkelijk bericht)/i.test(l)) break;
+    // "Op wo 30 dec 2026 om 10:00 schreef Kevin <k@x.nl>:" — ook als Gmail de regel in tweeën brak
+    if (/^\s*(Op|On|Am|Le) .{3,160}/i.test(l) && (intro.test(l) || intro.test(`${l} ${lines[i + 1] ?? ""}`))) break;
+    if (/^-{2,}\s*(Original Message|Oorspronkelijk bericht|Doorgestuurd bericht|Forwarded message)/i.test(l)) break;
+    if (/^_{8,}\s*$/.test(l)) break; // Outlook-scheidingslijn
     if (/^(Van|From):\s/i.test(l) && out.length > 0) break;
     out.push(l);
   }

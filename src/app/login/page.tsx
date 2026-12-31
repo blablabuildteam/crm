@@ -1,8 +1,14 @@
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { readSession, safeNext, SESSION_COOKIE } from "@/lib/session";
 import { Wordmark } from "@/components/logo";
 import { LoginForm } from "./form";
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const { next } = await searchParams;
+  const nextPath = safeNext(typeof next === "string" ? next : null);
+  // Al ingelogd? Dan direct door.
+  if (await readSession((await cookies()).get(SESSION_COOKIE)?.value)) redirect(nextPath);
   return (
     <main className="relative grid min-h-screen overflow-hidden lg:grid-cols-[1.1fr_1fr]">
       {/* Linkerkant: sfeer */}
@@ -36,7 +42,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
             <h2 className="text-2xl font-semibold tracking-tight">Welkom terug</h2>
             <p className="mt-1 text-sm text-muted">Log in om je pipeline te zien.</p>
           </div>
-          <LoginForm next={typeof next === "string" ? next : "/"} />
+          <LoginForm next={nextPath} />
         </div>
       </section>
     </main>

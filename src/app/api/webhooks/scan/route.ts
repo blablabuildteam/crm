@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { handleScanResult } from "@/lib/services/scan";
-import { safeEqual } from "@/lib/secrets";
+import { webhookAuthorized } from "@/lib/auth";
 
 const Finding = z.object({ severity: z.string().optional(), title: z.string().optional(), name: z.string().optional() }).passthrough();
 const Body = z.object({
@@ -16,8 +16,7 @@ const Body = z.object({
  * Minimaal één van: ref (uit de persoonlijke scan-link), email, domain of url.
  */
 export async function POST(req: Request) {
-  const secret = req.headers.get("x-webhook-secret") ?? new URL(req.url).searchParams.get("secret");
-  if (!safeEqual(secret, process.env.WEBHOOK_SECRET)) return new Response("unauthorized", { status: 401 });
+  if (!webhookAuthorized(req, "WEBHOOK_SECRET", { allowQuery: true })) return new Response("unauthorized", { status: 401 });
   const raw = await req.json().catch(() => null);
   const p = Body.safeParse(raw);
   if (!p.success) return Response.json({ error: p.error.issues }, { status: 400 });

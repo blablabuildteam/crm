@@ -134,6 +134,20 @@
       "when": 1798039071522,
       "tag": "0018_blue_killraven",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798684274839,
+      "tag": "0019_workable_silver_samurai",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798684277096,
+      "tag": "0020_normalize_emails_domains",
+      "breakpoints": true
     }
   ]
 }
