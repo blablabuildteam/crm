@@ -19,11 +19,12 @@ const Body = z.object({
 });
 
 /**
- * blablabuild.com/vibe-check → CRM. Header: x-webhook-secret: $WEBHOOK_SECRET.
+ * blablabuild.com/vibe-check → CRM. Header: x-webhook-secret: $WEBSITE_WEBHOOK_SECRET (of $WEBHOOK_SECRET).
  * Een pre-scan zonder toestemming (consentAt) of domein wordt geweigerd: zonder toestemming geen scan.
  */
 export async function POST(req: Request) {
-  if (!safeEqual(req.headers.get("x-webhook-secret"), process.env.WEBHOOK_SECRET)) return new Response("unauthorized", { status: 401 });
+  const secret = req.headers.get("x-webhook-secret");
+  if (!safeEqual(secret, process.env.WEBSITE_WEBHOOK_SECRET) && !safeEqual(secret, process.env.WEBHOOK_SECRET)) return new Response("unauthorized", { status: 401 });
   const p = Body.safeParse(await req.json().catch(() => null));
   if (!p.success) return Response.json({ error: p.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) }, { status: 400 });
   const b = p.data;
