@@ -36,6 +36,7 @@ export function buildVars(c: Contact, co: Company | null | undefined, hookSnapsh
 export const usedVars = (...texts: (string | null | undefined)[]) =>
   new Set(texts.flatMap((t) => [...(t ?? "").matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1])));
 
+/** Let op: de website (lib/attribution-shared.ts, sanitizeRef) accepteert alleen precies dit formaat. Pas daar mee aan. */
 export function newRefCode() {
   const a = "abcdefghjkmnpqrstuvwxyz23456789";
   return Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => a[b % a.length]).join("");

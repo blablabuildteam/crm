@@ -8,7 +8,15 @@ import { human, isOpenRequest } from "@/lib/requests";
 import { recordEvent, advanceStage } from "./events";
 import { addFollowupTask } from "./tasks";
 import { stopCompany } from "./stop";
-import { emailMatchesDomain, isFreeMail } from "@/lib/domain";
+import { emailDomain, emailMatchesDomain, isFreeMail, normDomain } from "@/lib/domain";
+
+const plain = (s?: string | null) => (s ?? "").normalize("NFKD").replace(/[^a-z]/gi, "").toLowerCase();
+/** "Sanne de Vries" ↔ contact Sanne / de Vries. Voornaam moet kloppen; achternaam als die er aan beide kanten is. */
+function sameName(c: { firstName: string | null; lastName: string | null }, name: string) {
+  const [first, ...rest] = name.trim().split(/\s+/);
+  if (!plain(c.firstName) || plain(c.firstName) !== plain(first)) return false;
+  return !plain(c.lastName) || !rest.length || plain(c.lastName) === plain(rest.join(""));
+}
 
 const { contacts, companies } = schema;
 const FREE_MAIL = { test: (email: string) => isFreeMail(email) };
@@ -35,9 +43,19 @@ export async function handleWebsiteRequest(input: Omit<WebsiteRequest, "at"> & {
   const at = input.at && !Number.isNaN(new Date(input.at).getTime()) ? new Date(input.at).toISOString() : new Date().toISOString();
   const req: WebsiteRequest = { ...input, email, domain: domain ?? null, domainMatch, at };
 
-  let [contact] = input.ref ? await d.select().from(contacts).where(eq(contacts.refCode, input.ref)).limit(1) : [];
-  if (!contact) [contact] = await d.select().from(contacts).where(eq(contacts.email, email)).limit(1);
-  let [company] = contact?.companyId ? await d.select().from(companies).where(eq(companies.id, contact.companyId)) : [];
+  // Wie is dit? Het e-mailadres wint altijd. ?ref= (uit een persoonlijke outreach-link) telt alleen als het echt dezelfde
+  // persoon is: een doorgestuurde link mag de aanvraag van een collega nooit aan de oorspronkelijke ontvanger hangen.
+  let [contact] = await d.select().from(contacts).where(eq(contacts.email, email)).limit(1);
+  let refCompanyId: string | null = null;
+  if (!contact && input.ref) {
+    const [owner] = await d.select().from(contacts).where(eq(contacts.refCode, input.ref)).limit(1);
+    const ownerCo = owner?.companyId ? (await d.select().from(companies).where(eq(companies.id, owner.companyId)))[0] : undefined;
+    const sameCompany = !!owner && !FREE_MAIL.test(email) && [emailDomain(owner.email), normDomain(ownerCo?.domain)].some((dom) => !!dom && emailMatchesDomain(email, dom));
+    if (owner && (!owner.email || (FREE_MAIL.test(email) && sameName(owner, input.name)))) contact = owner; // zelfde persoon, privéadres
+    else if (sameCompany) refCompanyId = owner.companyId; // collega: nieuw contact bij hetzelfde bedrijf
+    // anders: ander bedrijf, gewoon op e-mail/domein verder (ref blijft op de aanvraag staan als bron)
+  }
+  let [company] = contact?.companyId || refCompanyId ? await d.select().from(companies).where(eq(companies.id, (contact?.companyId ?? refCompanyId)!)) : [];
   // Eerst het exacte domein. Daarna het maildomein (als dat erbij hoort) en het hoofddomein: app.acme.nl hoort bij acme.nl.
   const mailDomain = !FREE_MAIL.test(email) && (domainMatch || !input.domain) ? email.split("@")[1] : undefined;
   for (const candidate of [domain, mailDomain, ...parents(domain)]) {

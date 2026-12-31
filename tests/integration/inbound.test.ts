@@ -68,6 +68,59 @@ describe("website → CRM", () => {
   });
 });
 
+describe("persoonlijke link (?ref=) doorgestuurd", () => {
+  const call = (v: Record<string, unknown>) => lead({ kind: "call", domain: null, consentAt: null, ...v });
+  async function owner() {
+    const co = await makeCompany({ domain: "acme.test" });
+    const c = await makeContact({ companyId: co.id, email: "sanne@acme.test", firstName: "Sanne", lastName: "de Vries", refCode: "abcd2345" });
+    const mb = await makeMailbox();
+    const { campaign, variant } = await makeCampaign();
+    await makeEnrollment({ contactId: c.id, campaignId: campaign.id, variantId: variant.id, mailboxId: mb.id });
+    return { co, c };
+  }
+  const byEmail = async (e: string) => (await db().select().from(contacts).where(eq(contacts.email, e)))[0];
+
+  it("collega bij hetzelfde bedrijf: eigen contact, zelfde bedrijf, reeks van de ontvanger stopt", async () => {
+    const { co, c } = await owner();
+    await website(post(call({ name: "Piet Jansen", email: "piet@acme.test", ref: "abcd2345" })));
+    const piet = await byEmail("piet@acme.test");
+    expect(piet).toMatchObject({ companyId: co.id, firstName: "Piet", stage: "positive" });
+    expect((await db().select().from(enrollments).where(eq(enrollments.contactId, c.id)))[0].status).toBe("stopped_colleague");
+    expect((await db().select().from(companies).where(eq(companies.id, co.id)))[0].websiteRequest).toMatchObject({ email: "piet@acme.test", ref: "abcd2345" });
+  });
+
+  it("iemand van een ander bedrijf: eigen bedrijf, de ontvanger blijft ongemoeid", async () => {
+    const { c } = await owner();
+    await website(post(call({ name: "Kim Bakker", email: "kim@beta.test", ref: "abcd2345" })));
+    const kim = await byEmail("kim@beta.test");
+    expect(kim.companyId).not.toBe(c.companyId);
+    expect((await db().select().from(companies).where(eq(companies.id, kim.companyId!)))[0]).toMatchObject({ domain: "beta.test" });
+    expect((await db().select().from(enrollments).where(eq(enrollments.contactId, c.id)))[0].status).toBe("active");
+  });
+
+  it("dezelfde persoon via een privéadres: koppelt aan het bestaande contact", async () => {
+    const { c } = await owner();
+    await website(post(call({ name: "Sanne de Vries", email: "sanne.devries@gmail.com", ref: "abcd2345" })));
+    expect(await byEmail("sanne.devries@gmail.com")).toBeUndefined();
+    expect((await db().select().from(contacts).where(eq(contacts.id, c.id)))[0].stage).toBe("positive");
+  });
+
+  it("privéadres met een andere naam: niet aan de ontvanger hangen", async () => {
+    const { c } = await owner();
+    await website(post(call({ name: "Kees Visser", email: "kees@gmail.com", ref: "abcd2345" })));
+    expect(await byEmail("kees@gmail.com")).toBeTruthy();
+    expect((await db().select().from(contacts).where(eq(contacts.id, c.id)))[0].stage).not.toBe("positive");
+  });
+
+  it("e-mailadres wint van ref", async () => {
+    const { c } = await owner();
+    const other = await makeContact({ email: "jan@gamma.test" });
+    await website(post(call({ name: "Jan", email: "jan@gamma.test", ref: "abcd2345" })));
+    expect((await db().select().from(contacts).where(eq(contacts.id, other.id)))[0].stage).toBe("positive");
+    expect((await db().select().from(contacts).where(eq(contacts.id, c.id)))[0].stage).not.toBe("positive");
+  });
+});
+
 describe("gratis scan (pre-scan) starten", () => {
   const sc = () => mockFetch(when("/api/crm/scans", () => json({ runId: `run-${Math.random().toString(36).slice(2, 8)}`, scanUrl: "https://sc.test/scans/1" })));
 

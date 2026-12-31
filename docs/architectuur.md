@@ -78,7 +78,8 @@ Wordt aangeroepen bij: reply, bounce, boeking, website-aanvraag, zelfscan, handm
 
 ```
 blablabuild.com ─► /api/webhooks/website ─► handleWebsiteRequest
-   koppelt via ?ref= of e-mail, anders nieuw bedrijf + contact; reeksen stoppen; fase positief; taak + Slack;
+   koppelt op e-mail; ?ref= alleen als het dezelfde persoon is (collega met doorgestuurde link = eigen contact,
+   zelfde bedrijf); anders nieuw bedrijf + contact; reeksen stoppen; fase positief; taak + Slack;
    herkomst (Google Ads-klik, UTM) gaat mee, kapotte herkomst kost nooit de lead.
 
 Gratis scan (pre-scan) ─► startVibeCheck(prescan)
