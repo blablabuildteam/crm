@@ -1,3 +1,5 @@
+import { safeUrl } from "@/lib/domain";
+import { isUuid } from "@/lib/ids";
 import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -16,11 +18,14 @@ import { RUN_STALE_HOURS, SECURITYCHECK_URL, SIGNED_STAGES, runIsStale, security
 const SEV: [string, string, "bad" | "warn" | "neutral"][] = [["critical", "kritiek", "bad"], ["high", "hoog", "bad"], ["medium", "middel", "warn"], ["low", "laag", "neutral"], ["info", "info", "neutral"]];
 
 export const dynamic = "force-dynamic";
+/** Acties op deze pagina roepen Claude, Apollo of Securitycheck aan: ruim de tijd geven. */
+export const maxDuration = 120;
 
 type Enrichment = { description?: string; keywords?: string[]; tech?: string[]; founded?: number; revenue?: string; funding?: string; fundingStage?: string; lastFundingDate?: string; website?: string };
 
 export default async function Company({ params, searchParams }: PageProps<"/companies/[id]">) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
+  if (!isUuid(id)) notFound();
   const d = db();
   const [[co], people, groups] = await Promise.all([
     d.select().from(schema.companies).where(eq(schema.companies.id, id)),
@@ -46,7 +51,7 @@ export default async function Company({ params, searchParams }: PageProps<"/comp
         <div className="vibe-ring grid h-16 w-16 place-items-center rounded-2xl bg-panel2 text-xl font-semibold">{co.name.slice(0, 2).toUpperCase()}</div>
         <div className="flex-1">
           <PageHeader eyebrow="Company" title={<span className="flex items-center gap-3">{co.name} <StageBadge stage={co.stage} /></span>}
-            sub={<>{[co.industry, co.city, co.employeeCount && `${co.employeeCount} fte`].filter(Boolean).join(" · ")}{co.domain && <>{(co.industry || co.city || co.employeeCount) && " · "}<a href={`https://${co.domain}`} target="_blank" className="text-ink hover:underline">{co.domain} ↗</a></>}</>} />
+            sub={<>{[co.industry, co.city, co.employeeCount && `${co.employeeCount} fte`].filter(Boolean).join(" · ")}{co.domain && <>{(co.industry || co.city || co.employeeCount) && " · "}<a href={safeUrl(`https://${co.domain}`) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-ink hover:underline">{co.domain} ↗</a></>}</>} />
         </div>
         <div className="flex gap-1.5">{groups.map(({ g }) => <Link key={g.id} href={`/target-groups/${g.id}`}><Pill tone="accent">{g.name}</Pill></Link>)}</div>
       </div>
@@ -153,7 +158,7 @@ export default async function Company({ params, searchParams }: PageProps<"/comp
             {!co.securityTxt ? <p className="text-sm text-muted">Wordt bij de volgende signaal-check opgehaald. Alleen het publieke bestand /.well-known/security.txt (RFC 9116), verder niets van hun site.</p> : (
               <div className="space-y-2 text-sm">
                 <div className="flex items-center gap-2"><Pill tone={co.securityTxt.status === "ok" ? "good" : co.securityTxt.status === "onbekend" ? "neutral" : "warn"}>{co.securityTxt.status}</Pill>
-                  <span className="text-xs text-faint">{new Date(co.securityTxt.checkedAt).toLocaleDateString("nl-NL")}{co.securityTxt.url && <> · <a className="underline" href={co.securityTxt.url} target="_blank" rel="noreferrer">bekijk</a></>}</span></div>
+                  <span className="text-xs text-faint">{new Date(co.securityTxt.checkedAt).toLocaleDateString("nl-NL")}{co.securityTxt.url && <> · <a className="underline" href={safeUrl(co.securityTxt.url) ?? undefined} target="_blank" rel="noopener noreferrer">bekijk</a></>}</span></div>
                 {co.securityTxt.finding && <p className="rounded-lg bg-white/[0.03] p-2 text-xs"><span className="text-faint">{"{{securitytxt_finding}}"} =</span> {co.securityTxt.finding}</p>}
                 {co.securityTxt.contact.length > 0 && <KV items={[["Contact", <span key="c" className="break-all text-xs">{co.securityTxt.contact.join(", ")}</span>], ["Geldig tot", co.securityTxt.expires ?? "–"], ["Beleid", co.securityTxt.policy ?? "–"]]} />}
                 {co.securityTxt.contact.length > 0 && <p className="text-xs text-faint">Dit adres is voor het melden van lekken, niet voor sales: niet in een sequence zetten.</p>}
@@ -167,13 +172,13 @@ export default async function Company({ params, searchParams }: PageProps<"/comp
                   <div className="flex items-center gap-3">{co.vibeCheck.grade && <div className="text-3xl font-semibold">{co.vibeCheck.grade}</div>}<p className="flex-1 text-muted">{co.vibeCheck.headline}</p></div>
                   <div className="flex flex-wrap gap-1.5">{SEV.filter(([k]) => co.vibeCheck!.counts[k as keyof typeof co.vibeCheck.counts]).map(([k, label, tone]) =>
                     <Pill key={k} tone={tone}>{co.vibeCheck!.counts[k as keyof typeof co.vibeCheck.counts]} {label}</Pill>)}</div>
-                  {co.vibeCheck.reportUrl && <a href={co.vibeCheck.reportUrl} target="_blank" className="text-xs text-violet-300 hover:underline">Rapport in Securitycheck ↗</a>}
+                  {co.vibeCheck.reportUrl && <a href={safeUrl(co.vibeCheck.reportUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-xs text-violet-300 hover:underline">Rapport in Securitycheck ↗</a>}
                 </div>)}
               {co.vibeCheckRun ? (
                 <div className="rounded-lg border border-line px-3 py-2 text-xs text-muted">
                   <div className="flex items-center gap-2 text-ink"><span className="h-2 w-2 animate-pulse rounded-full bg-violet-400" /> Scan loopt · niveau {co.vibeCheckRun.level} · {co.vibeCheckRun.domain}</div>
                   <div className="mt-1">Gestart {new Date(co.vibeCheckRun.startedAt).toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" })} door {co.vibeCheckRun.startedBy} · {co.vibeCheckRun.kind === "prescan" ? "toestemming" : "opdracht getekend"} {co.vibeCheckRun.agreementDate}{co.vibeCheckRun.agreementRef ? ` (${co.vibeCheckRun.agreementRef})` : ""}</div>
-                  {co.vibeCheckRun.scanUrl && <a href={co.vibeCheckRun.scanUrl} target="_blank" className="mt-1 inline-block text-violet-300 hover:underline">Live volgen in Securitycheck ↗</a>}
+                  {co.vibeCheckRun.scanUrl && <a href={safeUrl(co.vibeCheckRun.scanUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-violet-300 hover:underline">Live volgen in Securitycheck ↗</a>}
                   {runIsStale(co.vibeCheckRun) && <form action={clearVibeCheckRunAction} className="mt-2 flex flex-wrap items-center gap-2">
                     <input type="hidden" name="companyId" value={id} />
                     <span className="text-amber-200">Al meer dan {RUN_STALE_HOURS} uur geen uitslag: kijk in Securitycheck of de scan vastliep.</span>
@@ -183,7 +188,7 @@ export default async function Company({ params, searchParams }: PageProps<"/comp
               ) : !SIGNED_STAGES.includes(co.stage) ? (
                 <p className="text-xs text-faint">Een volledige Vibe Check kan pas na een getekende opdracht (voorwaarden: geen test, ook geen &quot;even snel kijken&quot;). Zet het bedrijf op fase Vibe check zodra er getekend is.</p>
               ) : !securitycheckReady() ? (
-                <p className="text-xs text-faint">De koppeling met Securitycheck staat nog niet aan. Tot dan: <a href={SECURITYCHECK_URL} target="_blank" className="text-violet-300 hover:underline">start de scan in Securitycheck ↗</a>; het rapport komt hier vanzelf binnen zodra die melding aan staat.</p>
+                <p className="text-xs text-faint">De koppeling met Securitycheck staat nog niet aan. Tot dan: <a href={safeUrl(SECURITYCHECK_URL) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-violet-300 hover:underline">start de scan in Securitycheck ↗</a>; het rapport komt hier vanzelf binnen zodra die melding aan staat.</p>
               ) : (
                 <form action={startVibeCheckAction} className="space-y-3">
                   <input type="hidden" name="companyId" value={id} />
@@ -208,7 +213,7 @@ export default async function Company({ params, searchParams }: PageProps<"/comp
                 {(co.scan.score != null || co.scan.grade) && <div className="text-3xl font-semibold">{co.scan.grade ?? co.scan.score}</div>}
                 {co.scan.summary && <p className="text-muted">{co.scan.summary}</p>}
                 {co.scan.findings && co.scan.findings.length > 0 && <ul className="space-y-1">{co.scan.findings.slice(0, 8).map((f, i) => <li key={i} className="text-xs">{f.severity && <Pill tone={/krit|crit|hoog|high/i.test(f.severity) ? "bad" : "neutral"}>{f.severity}</Pill>} {f.title}</li>)}</ul>}
-                {co.scan.reportUrl && <a href={co.scan.reportUrl} target="_blank" className="text-xs text-violet-300 hover:underline">Rapport ↗</a>}
+                {co.scan.reportUrl && <a href={safeUrl(co.scan.reportUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-xs text-violet-300 hover:underline">Rapport ↗</a>}
               </div>
             </Card>)}
 
@@ -227,7 +232,7 @@ export default async function Company({ params, searchParams }: PageProps<"/comp
             <KV items={[
               ["Omschrijving", e.description && <span className="text-muted">{e.description}</span>],
               ["Opgericht", e.founded], ["Omzet", e.revenue], ["Funding", [e.funding, e.fundingStage].filter(Boolean).join(" · ")], ["Laatste ronde", e.lastFundingDate],
-              ["LinkedIn", co.linkedinUrl && <a href={co.linkedinUrl} target="_blank" className="text-violet-300 hover:underline">pagina ↗</a>],
+              ["LinkedIn", co.linkedinUrl && <a href={safeUrl(co.linkedinUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-violet-300 hover:underline">pagina ↗</a>],
               ["Land", co.country],
             ]} />
             {e.tech && e.tech.length > 0 && <div className="mt-4"><div className="mb-1.5 text-xs text-faint">Tech stack</div><div className="flex flex-wrap gap-1.5">{e.tech.map((t) => <Pill key={t}>{t}</Pill>)}</div></div>}

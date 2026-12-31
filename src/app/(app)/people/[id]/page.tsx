@@ -1,3 +1,5 @@
+import { safeUrl } from "@/lib/domain";
+import { isUuid } from "@/lib/ids";
 import { desc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -11,11 +13,14 @@ import { ROLE_LABEL } from "@/lib/roles";
 import { CHANNELS } from "@/lib/services/tasks";
 
 export const dynamic = "force-dynamic";
+/** Acties op deze pagina roepen Claude, Apollo of Securitycheck aan: ruim de tijd geven. */
+export const maxDuration = 120;
 
 type ApolloData = { headline?: string; departments?: string[]; photo?: string; twitter?: string; history?: { organization_name?: string; title?: string; start_date?: string; current?: boolean }[] };
 
 export default async function Person({ params }: PageProps<"/people/[id]">) {
   const { id } = await params;
+  if (!isUuid(id)) notFound();
   const d = db();
   const [[row], timeline, enr, convo, openTasks] = await Promise.all([d.select({ c: schema.contacts, co: schema.companies }).from(schema.contacts)
     .leftJoin(schema.companies, eq(schema.contacts.companyId, schema.companies.id)).where(eq(schema.contacts.id, id)),
@@ -119,8 +124,8 @@ export default async function Person({ params }: PageProps<"/people/[id]">) {
               ["E-mail", c.email && <span>{c.email} {c.emailStatus && <Pill tone={c.emailStatus === "verified" ? "good" : "warn"}>{c.emailStatus}</Pill>}</span>],
               ["Telefoon", c.phone], ["Headline", ad.headline], ["Seniority", c.seniority],
               ["Afdeling", ad.departments?.join(", ")], ["Plek", [c.city, c.country].filter(Boolean).join(", ")],
-              ["LinkedIn", c.linkedinUrl && <a href={c.linkedinUrl} target="_blank" className="text-violet-300 hover:underline">profiel ↗</a>],
-              ["Twitter", ad.twitter && <a href={ad.twitter} target="_blank" className="text-violet-300 hover:underline">profiel ↗</a>],
+              ["LinkedIn", c.linkedinUrl && <a href={safeUrl(c.linkedinUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-violet-300 hover:underline">profiel ↗</a>],
+              ["Twitter", ad.twitter && <a href={safeUrl(ad.twitter) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-violet-300 hover:underline">profiel ↗</a>],
               ["Apollo ID", c.apolloPersonId && <code className="text-xs text-faint">{c.apolloPersonId}</code>],
             ]} />
             {ad.history && ad.history.length > 0 && (
@@ -141,7 +146,7 @@ export default async function Person({ params }: PageProps<"/people/[id]">) {
                 </select>
                 <Button variant="ghost">Zet</Button>
               </form>
-              {c.linkedinUrl && <a href={c.linkedinUrl} target="_blank" className="block text-xs text-violet-300 hover:underline">LinkedIn-profiel ↗</a>}
+              {c.linkedinUrl && <a href={safeUrl(c.linkedinUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="block text-xs text-violet-300 hover:underline">LinkedIn-profiel ↗</a>}
               <div className="flex items-start gap-2"><span className="w-20 shrink-0 text-xs text-faint">Scan-link</span>
                 {c.refCode ? <code className="break-all text-xs text-muted">{scanLink(c.refCode)}</code> : <span className="text-xs text-faint">komt bij inschrijving</span>}</div>
             </div>

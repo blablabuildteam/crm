@@ -1,8 +1,9 @@
+import { isUuid } from "@/lib/ids";
 import { eq, inArray } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
-import { Card, Table, Button, Field, pct, PageHeader, Pill, Stat } from "@/components/ui";
+import { Card, Table, Button, Field, pct, PageHeader, Pill, Stat, Notice } from "@/components/ui";
 import { InlineBar } from "@/components/funnel";
 import { DraftChecker } from "@/components/draft-checker";
 import { variantFunnel, zScore } from "@/lib/stats";
@@ -25,9 +26,13 @@ const DEFAULT_CADENCE = [
 ];
 
 export const dynamic = "force-dynamic";
+/** Acties op deze pagina roepen Claude, Apollo of Securitycheck aan: ruim de tijd geven. */
+export const maxDuration = 120;
+const CAMPAIGN_STATUS: Record<string, string> = { draft: "concept", active: "actief", paused: "gepauzeerd", done: "afgerond" };
 
-export default async function Campaign({ params }: PageProps<"/campaigns/[id]">) {
-  const { id } = await params;
+export default async function Campaign({ params, searchParams }: PageProps<"/campaigns/[id]">) {
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
+  if (!isUuid(id)) notFound();
   const d = db();
   const [[c], funnel, vs, boxes] = await Promise.all([
     d.select().from(schema.campaigns).where(eq(schema.campaigns.id, id)),
@@ -49,7 +54,7 @@ export default async function Campaign({ params }: PageProps<"/campaigns/[id]">)
   return (
     <>
       <PageHeader eyebrow="Campagne" title={c.name}
-        sub={<>{tg && <Link href={`/target-groups/${tg.id}`} className="text-ink hover:underline">{tg.name}</Link>} · max {c.dailyNewContactLimit} nieuwe contacten/dag · <Pill tone={c.status === "active" ? "good" : "neutral"}>{c.status}</Pill></>}
+        sub={<>{tg && <Link href={`/target-groups/${tg.id}`} className="text-ink hover:underline">{tg.name}</Link>} · max {c.dailyNewContactLimit} nieuwe contacten/dag · <Pill tone={c.status === "active" ? "good" : "neutral"}>{CAMPAIGN_STATUS[c.status] ?? c.status}</Pill></>}
         right={<>
           <form action={setCampaignMailbox} className="flex items-center gap-2"><input type="hidden" name="campaignId" value={id} />
             <select name="mailboxId" defaultValue={c.mailboxId ?? ""} className="rounded-lg px-2 py-1.5 text-xs" aria-label="Verstuurt vanaf">
@@ -59,8 +64,11 @@ export default async function Campaign({ params }: PageProps<"/campaigns/[id]">)
             <input name="dailyNewContactLimit" type="number" defaultValue={c.dailyNewContactLimit} className="w-16 rounded-lg px-2 py-1.5 text-xs" aria-label="Nieuwe per dag" title="Nieuwe mensen per dag" /><span className="text-xs text-faint">/dag</span>
             <Button variant="ghost">Opslaan</Button></form>
           <form action={setCampaignStatus}><input type="hidden" name="campaignId" value={id} /><input type="hidden" name="status" value={c.status === "active" ? "paused" : "active"} /><Button variant="ghost">{c.status === "active" ? "❚❚ Pauzeren" : "▶ Activeren"}</Button></form>
-          <form action={enrollNow}><input type="hidden" name="campaignId" value={id} /><Button variant="vibe">Volgende batch inschrijven</Button></form>
+          <form action={enrollNow}><input type="hidden" name="campaignId" value={id} /><Button variant="vibe" confirm={`Tot ${c.dailyNewContactLimit} nieuwe mensen inschrijven? Zij krijgen de komende werkdagen de eerste mail.`}>Volgende batch inschrijven</Button></form>
         </>} />
+      {typeof sp.ingeschreven === "string" && (Number(sp.ingeschreven) > 0
+        ? <Notice>✓ {sp.ingeschreven} {Number(sp.ingeschreven) === 1 ? "persoon" : "mensen"} ingeschreven. De eerste mails gaan binnen het verzendvenster (werkdagen 8:30–17:30) de deur uit.{typeof sp.reden === "string" && <span className="block text-amber-200">Let op: {sp.reden}</span>}</Notice>
+        : <Notice tone="warn">Niemand ingeschreven{typeof sp.reden === "string" ? `: ${sp.reden}` : ". Er zijn geen nieuwe mensen in de doelgroep die nog niet benaderd zijn."}</Notice>)}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Verstuurd" value={tot.sent} />

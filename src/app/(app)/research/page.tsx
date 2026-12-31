@@ -6,6 +6,8 @@ import { FORMATS } from "@/lib/playbook";
 import { approveHookAction, draftHookAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+/** Acties op deze pagina roepen Claude, Apollo of Securitycheck aan: ruim de tijd geven. */
+export const maxDuration = 120;
 
 /** Wachtrij: geverifieerde mensen zonder goedgekeurde hook. AI-concepten eerst, dan de rest. */
 export default async function Research() {

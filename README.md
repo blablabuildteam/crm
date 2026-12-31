@@ -1,60 +1,88 @@
 # blablabuild CRM
 
-Het CRM van blablabuild, voor meerdere acquisitiestrategieën (de Vibe Check is er één van): bedrijven sourcen uit **Apollo**, in **doelgroepen** zetten, **varianten** van de vibe-check-boodschap testen, en precies zien wie benaderd is, wie opent/klikt/reageert en wie een vibe check boekt. Positieve replies en geboekte vibe checks gaan naar **Slack**.
+Het CRM van blablabuild: live op **https://crm.blablabuild.com**. Eén plek voor alle acquisitie: bedrijven sourcen uit
+Apollo, persoonlijke mails vanuit je eigen Gmail, aanvragen van de website, de gratis scan en de betaalde Vibe Check.
+De Vibe Check is één van de strategieën, niet de enige.
 
-## Hoe het werkt
+| Wat | Waar |
+| --- | --- |
+| Hoe het in elkaar zit (stromen, tabellen, waarom zo) | [`docs/architectuur.md`](docs/architectuur.md) |
+| Er gaat iets mis: wat nu? | [`docs/runbook.md`](docs/runbook.md) |
+| Lokaal draaien, tests, CI, migraties | [`docs/ontwikkelen.md`](docs/ontwikkelen.md) |
+| Koppeling met Securitycheck (scans) | [`docs/securitycheck-koppeling.md`](docs/securitycheck-koppeling.md) |
+| De werkwijze voor outreach (5 regels, formats) | `/playbook` in de app |
+
+## In het kort
 
 ```
-Apollo (zoeken + verrijken) ──► Doelgroep ──► Campagne ──► Varianten A/B/C
-                                                    │
-                       per contact: variant kiezen (Thompson sampling)
-                       + door een mens goedgekeurde hook ({{vibe_hook}}; Claude mag concepten schrijven binnen de 5 regels)
-                                                    │
-               Gmail vanuit je eigen adres (stap 1 + 2 opvolgingen als reply in hetzelfde gesprek)
-                                                    │
-        cron elke 15 min ◄── inbox lezen: replies (reeks stopt) en bounces
-                                                    │
-     reply-tekst (Gmail, webhook of plakken) ──► Claude classificeert ──► positief? ──► Slack #acquisitie
-     Cal.com booking webhook ───────────────────────────────────► Slack #vibe-check
+Apollo ──► Doelgroep ──► Campagne ──► Varianten A/B/C ──► Gmail (eigen adres, werkdagen 8:30–17:30 NL)
+                                                              │
+               inbox elke 15 min ◄────────────────────────────┘
+               reply → reeks stopt → Claude labelt → positief? → Slack
+               bounce/afmelding → suppressielijst
+
+blablabuild.com ──► aanvraag (gesprek of gratis scan) ──► taak + Slack ──► scan via Securitycheck ──► rapport terug
+Cal.com ──► geboekt gesprek ──► reeksen van het hele bedrijf stoppen
 ```
 
-- **Verzending via Gmail** (standaard): het CRM verstuurt platte-tekstmails vanuit je eigen Google Workspace-adres, op werkdagen 8:30–17:30 (NL), max 4 per kwartier en een daglimiet per adres. Opvolgingen gaan als reply in hetzelfde gesprek. Replies en bounces worden elke 15 min uit de inbox gelezen. Geen open-tracking (pixel kost bezorging); we meten op replies.
-- **Apollo** levert de data (zoeken + verrijken). Per variant kun je alsnog "Apollo-sequence" kiezen; dan zet het CRM de hook in een custom field en verstuurt Apollo.
-- **Methodiek**: zie `/playbook` in de app (5 regels, 4 formats, varianten testen). Claude doet research, schrijft concepten binnen de regels en checkt; een mens keurt elke hook goed.
-- **Login**: eigen loginpagina met ondertekende sessie-cookie. Gebruikers via `CRM_USER`/`CRM_PASSWORD` of `CRM_USERS="naam:ww,naam2:ww2"`.
-- **Lokaal ontwikkelen**: een `DATABASE_URL` naar localhost gebruikt automatisch de `pg`-driver.
-- **Tracking**: `/api/cron/sync` haalt per sequence de verstuurde mails + opens/clicks/replies/bounces op en maakt er events van (gededupliceerd).
-- **Replies**: Apollo levert via de API geen reply-tekst. Zet een forward/automation op die replies naar `/api/webhooks/reply` stuurt, of plak een reply op de contactpagina. Claude labelt: positive / interested_later / not_interested / ooo / unsubscribe / wrong_person.
-- **Suppressie**: afmeldingen, klachten en bounces komen automatisch op de suppressielijst; bestaande klanten/partners voeg je handmatig toe (e-mail of heel domein).
-- **Funnel per variant** met z-score op positieve replies, zodat je niet op toeval stuurt.
+- **Nooit dubbel mailen.** Elke mail wordt eerst geclaimd; twee cron-runs tegelijk kunnen niet. Twijfelgevallen
+  (verstuurd, maar opslaan mislukte) komen ter controle in Instellingen en worden nooit automatisch opnieuw verstuurd.
+- **Stoppen gaat voor alles.** Een reply, boeking, website-aanvraag of fasewijziging stopt eerst de reeks (van het
+  hele bedrijf als het positief is), pas daarna komt de rest. Ook als Claude of Slack faalt.
+- **Nooit benaderen:** klanten, partners, afmelders, bounces en security-/pentestbedrijven. Suppressie werkt op
+  e-mailadres, e-maildomein én bedrijfsdomein.
+- **Geen scan zonder toestemming.** Prospects krijgen alleen publieke signalen (DNS-mailcheck, security.txt). Een
+  scan kan pas na een getekende opdracht, of als gratis scan op het eigen domein van de aanvrager, met toestemming van
+  het websiteformulier (max 30 dagen oud, één keer bruikbaar).
+- **Zelflerend:** varianten worden verdeeld met Thompson sampling, vangrails pauzeren wat de afzender schaadt, en elke
+  maandag doet Claude voorstellen op basis van de resultaten (een mens keurt goed).
 
-## Setup
+## Snel starten (lokaal)
 
-1. `npm ci`
-2. Neon Postgres koppelen (Vercel → Storage → Neon) → `DATABASE_URL`
-3. Migraties draaien automatisch bij elke Vercel-build (`vercel-build`); lokaal: `npm run db:migrate`
-4. Gmail: Google Cloud → Gmail API aan → OAuth consent screen *Internal* → OAuth client (Web) met redirect `https://<app>/api/google/callback` → `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` in Vercel → in `/settings` op "Koppel Gmail". `AUTH_SECRET` moet gezet zijn (versleutelt het token).
-5. Env vars invullen (zie `.env.example`), deploy. Alleen bij Apollo-verzending: custom field **vibe_hook**, sequences en mailbox in Apollo; ID's staan op `/settings`.
-6. Slack: maak een Slack-app met *Incoming Webhooks*, één webhook voor het acquisitiekanaal en één voor het vibe-check kanaal.
-7. Cal.com (of ander boekingssysteem): webhook `BOOKING_CREATED` → `https://<app>/api/webhooks/booking?secret=<WEBHOOK_SECRET>`.
+```bash
+npm ci
+cp .env.example .env.local   # vul DATABASE_URL in (localhost gebruikt automatisch de pg-driver)
+npm run db:migrate
+npm run dev
+```
 
-Cron: `vercel.json` draait `/api/cron/mail` elke 15 min en `/api/cron/sync` elk uur tijdens kantooruren (Vercel Pro).
+Alles controleren voor je pusht:
 
-## Bezorging (deliverability) checklist
+```bash
+npm run check   # typecheck + lint + tests + build
+```
 
-- **Vanaf het hoofddomein kan, mits klein**: persoonlijke, korte mails aan een kleine lijst (20–30/dag) zijn wat een mens ook zou sturen. Wil je opschalen, neem dan een tweede domein (bv. `blablabuild-team.nl`) en warm dat op.
-- SPF, DKIM en DMARC (`p=none` → later `quarantine`) op elk verzenddomein (Google Workspace: DKIM aanzetten in de Admin console).
-- Nieuwe adressen 2-3 weken opwarmen; daarna max ~30 koude mails per adres per dag (daglimiet per mailbox op `/settings`).
-- Alleen `verified` e-mailadressen (staat hard in de inschrijflogica). Bounce > 2% → pauzeren.
-- Platte tekst, geen afbeeldingen, max 1 link (liefst 0 in mail 1), open tracking eventueel uit: het kost bezorging en is onbetrouwbaar.
-- Altijd een makkelijke afmeldregel ("laat het weten als dit niet relevant is, dan mail ik je niet meer").
+Tests draaien tegen een echte Postgres (`TEST_DATABASE_URL`, standaard `postgres://postgres@localhost:5499/postgres`);
+alle externe diensten (Gmail, Apollo, Claude, Slack, Securitycheck) zijn nagebootst. Zie [`docs/ontwikkelen.md`](docs/ontwikkelen.md).
+
+## Omgevingsvariabelen (Vercel)
+
+| Variabele | Nodig voor |
+| --- | --- |
+| `DATABASE_URL` | Neon Postgres |
+| `AUTH_SECRET` | **Verplicht.** Sessies en versleuteling van Gmail-tokens. Liefst 32+ tekens. Wijzigen = iedereen opnieuw inloggen + Gmail opnieuw koppelen |
+| `CRM_USER` + `CRM_PASSWORD`, of `CRM_USERS="naam:ww,naam2:ww2"` | Inloggen. Wachtwoord wijzigen logt die gebruiker overal uit |
+| `CRON_SECRET` | Vercel-cron (zonder deze draait geen enkele cron) |
+| `WEBHOOK_SECRET` | `/api/webhooks/{reply,booking,scan}` (header `x-webhook-secret` of `Authorization: Bearer`) |
+| `WEBSITE_WEBHOOK_SECRET` | `/api/webhooks/website` (op blablabuild.com heet hij `CRM_WEBHOOK_SECRET`) |
+| `SECURITYCHECK_SECRET` | Beide richtingen met Securitycheck (zelfde waarde in beide projecten) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Gmail koppelen (OAuth, consent screen *Internal*, redirect `https://<app>/api/google/callback`) |
+| `APOLLO_API_KEY` (of `APOLLO_KEY`) | Sourcen en verrijken (kost credits) |
+| `ANTHROPIC_API_KEY` | Hooks, reply-labels, leerrapport |
+| `SLACK_WEBHOOK_ACQUISITIE`, `SLACK_WEBHOOK_VIBECHECK` | Meldingen |
+| `APP_URL` | Links in Slack-meldingen |
+
+Wat ontbreekt, staat rood in `/settings`.
+
+## Cron (vercel.json)
+
+- `/api/cron/mail` elke 15 min op werkdagen: eerst de inbox lezen (replies stoppen reeksen), dan LinkedIn-taken
+  klaarzetten, dan versturen (alleen binnen het venster en niet op Nederlandse feestdagen).
+- `/api/cron/sync` elk uur op werkdagen: Apollo-sync, vangrails, (maandag) het leerrapport, en daarna pas nieuwe
+  inschrijvingen.
 
 ## AVG / Telecommunicatiewet
 
-Koude e-mail aan een persoonlijk zakelijk adres (`jan@bedrijf.nl`) valt in NL onder strengere regels dan algemene adressen. Leg per doelgroep de grondslag vast (veld `lawful_basis`), houd de suppressielijst heilig, en laat dit één keer checken door iemand met juridische kennis.
-
-## Scripts
-
-- `npm run dev` – lokaal
-- `npm run db:generate` / `npm run db:migrate` – Drizzle-migraties
-- `npm run typecheck`, `npm run lint`, `npm run build`
+Koude e-mail aan een persoonlijk zakelijk adres valt in NL onder strenge regels. Per contact staat de grondslag in
+`lawful_basis`, de suppressielijst is heilig, en wie zich afmeldt wordt nooit meer gemaild. Inhoud van mail die niet
+van een prospect komt, wordt niet opgeslagen (alleen het bericht-id, om het niet twee keer te lezen).

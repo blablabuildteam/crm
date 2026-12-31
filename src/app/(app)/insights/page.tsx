@@ -5,6 +5,8 @@ import { Learning } from "./learning";
 import { insightRows, isWarm, DIMENSIONS, groupBy, verdict, MIN_N, type Group } from "@/lib/insights";
 
 export const dynamic = "force-dynamic";
+/** Acties op deze pagina roepen Claude, Apollo of Securitycheck aan: ruim de tijd geven. */
+export const maxDuration = 120;
 
 const PERIODS: [string, string][] = [["30", "30 dagen"], ["90", "90 dagen"], ["0", "Alles"]];
 

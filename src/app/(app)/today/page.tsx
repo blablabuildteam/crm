@@ -1,3 +1,5 @@
+import { endOfAmsterdamDay } from "@/lib/schedule";
+import { safeUrl } from "@/lib/domain";
 import { and, asc, eq, lte, sql } from "drizzle-orm";
 import Link from "next/link";
 import { db, schema } from "@/db";
@@ -24,7 +26,7 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
   const [sp, session] = await Promise.all([searchParams, cookies().then((j) => readSession(j.get(SESSION_COOKIE)?.value))]);
   const me = session?.u?.toLowerCase() ?? "";
   const all = sp.wie === "iedereen";
-  const endOfDay = new Date(); endOfDay.setHours(23, 59, 59, 999);
+  const endOfDay = endOfAmsterdamDay();
   // Eigenaar van een taak = eigenaar van de mailbox waaruit die persoon gemaild wordt (taken zonder mailbox: voor iedereen)
   const owners = await d.select({ owner: schema.mailboxes.owner }).from(schema.mailboxes).where(eq(schema.mailboxes.active, true));
   const knownOwner = owners.some((o) => o.owner?.toLowerCase() === me);
@@ -80,7 +82,7 @@ export default async function Today({ searchParams }: PageProps<"/today">) {
                     {t.body ? <p className="whitespace-pre-wrap rounded-xl bg-white/[0.03] p-3 text-sm leading-relaxed ring-1 ring-inset ring-line">{t.body}</p> : <p className="text-sm text-faint">Geen tekst nodig.</p>}
                   </div>
                   <div className="flex flex-wrap items-start gap-2 md:w-48 md:flex-col md:items-stretch">
-                    {li && t.kind.startsWith("linkedin") && <a href={li} target="_blank" className="vibe-bg rounded-lg px-3 py-1.5 text-center text-xs font-semibold text-white">{c?.linkedinUrl ? "Open LinkedIn ↗" : "Zoek op LinkedIn ↗"}</a>}
+                    {li && t.kind.startsWith("linkedin") && <a href={safeUrl(li) ?? undefined} target="_blank" rel="noopener noreferrer" className="vibe-bg rounded-lg px-3 py-1.5 text-center text-xs font-semibold text-white">{c?.linkedinUrl ? "Open LinkedIn ↗" : "Zoek op LinkedIn ↗"}</a>}
                     {t.body && <CopyButton text={t.body} />}
                     {g.outcomes.map(([o, label]) => (
                       <form key={o} action={completeTaskAction}><input type="hidden" name="taskId" value={t.id} /><input type="hidden" name="outcome" value={o} />

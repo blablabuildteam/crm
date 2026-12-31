@@ -20,4 +20,6 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 - Next.js 16 (App Router, `src/proxy.ts` i.p.v. middleware), Drizzle + Neon Postgres, Apollo REST (`src/lib/apollo.ts`), Claude (`src/lib/ai.ts`), Slack incoming webhooks.
 - Na schemawijziging: `npm run db:generate` en de nieuwe migratie committen.
-- Controleren: `npm run typecheck && npm run lint && npm run build`.
+- Controleren: `npm run check` (typecheck + lint + tests + build). Tests: `npm test`, tegen een echte Postgres (`TEST_DATABASE_URL`), zie `docs/ontwikkelen.md`.
+- Elke server action in `src/app/(app)/actions.ts` begint met `await requireUser()` (een test dwingt dit af).
+- Architectuur en afspraken: `docs/architectuur.md`; als er iets misgaat: `docs/runbook.md`.

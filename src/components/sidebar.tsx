@@ -1,7 +1,7 @@
 "use client";
 
 import Link, { useLinkStatus } from "next/link";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { Wordmark } from "./logo";
 
@@ -23,6 +23,8 @@ export function Sidebar({ user, logout }: { user: ReactNode; logout: () => Promi
   const path = usePathname();
   const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
   return (
+    <>
+    <MobileNav path={path} active={active} logout={logout} />
     <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-panel/60 px-3 py-5 backdrop-blur md:flex">
       <Link href="/" className="mb-8 px-2">
         <Wordmark sub="CRM" />
@@ -47,6 +49,29 @@ export function Sidebar({ user, logout }: { user: ReactNode; logout: () => Promi
         <form action={logout}><button className="rounded-md px-2 py-1 text-xs text-faint hover:bg-white/5 hover:text-ink" title="Uitloggen">Uit</button></form>
       </div>
     </aside>
+    </>
+  );
+}
+
+/** Telefoon: balk bovenaan met een uitklapmenu (de zijbalk past daar niet). */
+function MobileNav({ path, active, logout }: { path: string; active: (href: string) => boolean; logout: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [lastPath, setLastPath] = useState(path);
+  // Na navigeren het menu dichtdoen (state aanpassen tijdens render: geen extra effect nodig).
+  if (path !== lastPath) { setLastPath(path); setOpen(false); }
+  return (
+    <div className="sticky top-0 z-30 border-b border-line bg-panel/90 backdrop-blur md:hidden">
+      <div className="flex items-center justify-between px-4 py-3">
+        <Link href="/"><Wordmark sub="CRM" /></Link>
+        <button onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Menu" className="rounded-lg p-2 text-muted ring-1 ring-inset ring-line">
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round"><path d={open ? "M6 6l12 12M18 6L6 18" : "M4 7h16M4 12h16M4 17h16"} /></svg>
+        </button>
+      </div>
+      {open && <nav className="grid grid-cols-2 gap-1 px-3 pb-3">
+        {NAV.map((n) => <Link key={n.href} href={n.href} className={`rounded-lg px-3 py-2 text-sm ${active(n.href) ? "bg-white/[0.06] text-ink" : "text-muted"}`}>{n.label}</Link>)}
+        <form action={logout} className="col-span-2"><button className="w-full rounded-lg px-3 py-2 text-left text-sm text-faint">Uitloggen</button></form>
+      </nav>}
+    </div>
   );
 }
 

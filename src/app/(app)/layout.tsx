@@ -18,11 +18,11 @@ async function CurrentUser() {
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
-    <div className="flex min-h-screen">
+    <div className="min-h-screen md:flex">
       <Sidebar logout={logout} user={<Suspense fallback={<div className="h-8 w-8 rounded-full bg-white/5" />}><CurrentUser /></Suspense>} />
       <div className="relative min-w-0 flex-1">
         <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(60%_100%_at_30%_0%,rgba(124,58,237,.16),transparent)]" />
-        <main className="relative mx-auto max-w-7xl space-y-6 px-6 py-8 lg:px-10">{children}</main>
+        <main className="relative mx-auto max-w-7xl space-y-6 px-4 py-6 md:px-6 md:py-8 lg:px-10">{children}</main>
       </div>
     </div>
   );

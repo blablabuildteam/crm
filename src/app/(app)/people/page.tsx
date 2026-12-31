@@ -8,8 +8,9 @@ export const dynamic = "force-dynamic";
 export default async function People({ searchParams }: PageProps<"/people">) {
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q : "";
-  const stage = typeof sp.stage === "string" ? sp.stage : "";
-  const hook = typeof sp.hook === "string" ? sp.hook : "";
+  // Alleen bekende waarden: een onbekende fase in de URL gaf eerst een databasefout.
+  const stage = typeof sp.stage === "string" && (schema.stageEnum.enumValues as readonly string[]).includes(sp.stage) ? sp.stage : "";
+  const hook = sp.hook === "yes" || sp.hook === "no" ? sp.hook : "";
   const { contacts: c, companies: co } = schema;
   const where: (SQL | undefined)[] = [
     q ? or(ilike(co.name, `%${q}%`), ilike(c.email, `%${q}%`), ilike(c.lastName, `%${q}%`), ilike(c.firstName, `%${q}%`), ilike(c.title, `%${q}%`)) : undefined,
@@ -17,16 +18,18 @@ export default async function People({ searchParams }: PageProps<"/people">) {
     hook === "yes" ? isNotNull(c.hook) : hook === "no" ? isNull(c.hook) : undefined,
   ];
   const rows = await db().select({ c, co }).from(c).leftJoin(co, eq(c.companyId, co.id)).where(and(...where)).orderBy(desc(c.updatedAt)).limit(300);
+  // Filters combineren: een fase kiezen houdt "zonder hook" vast en andersom.
+  const qs = (extra: Record<string, string>) => `/people?${new URLSearchParams(Object.fromEntries(Object.entries({ q, stage, hook, ...extra }).filter(([, v]) => v)))}`;
   const chip = (label: string, params: Record<string, string>, active: boolean) => (
-    <Link key={label} href={`/people?${new URLSearchParams({ ...(q ? { q } : {}), ...params })}`}
+    <Link key={label} href={params.all ? qs({ stage: "", hook: "" }) : qs(active ? Object.fromEntries(Object.keys(params).map((k) => [k, ""])) : params)}
       className={`rounded-full px-3 py-1 text-xs ring-1 ring-inset transition ${active ? "bg-white/10 text-ink ring-white/20" : "text-muted ring-line hover:text-ink"}`}>{label}</Link>
   );
   return (
     <>
       <PageHeader eyebrow="Records" title="People" sub={`${rows.length}${rows.length === 300 ? "+" : ""} personen`} />
-      <form className="flex gap-2"><input name="q" defaultValue={q} placeholder="Zoek op naam, functie, bedrijf of e-mail…" className="w-full rounded-xl px-4 py-2.5" />{stage && <input type="hidden" name="stage" value={stage} />}</form>
+      <form className="flex gap-2"><input name="q" defaultValue={q} placeholder="Zoek op naam, functie, bedrijf of e-mail…" className="w-full rounded-xl px-4 py-2.5" />{stage && <input type="hidden" name="stage" value={stage} />}{hook && <input type="hidden" name="hook" value={hook} />}</form>
       <div className="flex flex-wrap gap-2">
-        {chip("Alle", {}, !stage && !hook)}
+        {chip("Alle", { all: "1" }, !stage && !hook)}
         {chip("Zonder hook", { hook: "no" }, hook === "no")}
         {chip("Hook klaar", { hook: "yes" }, hook === "yes")}
         {(["contacted", "engaged", "positive", "vibe_check", "do_not_contact"] as const).map((s) => chip(STAGE_LABEL[s], { stage: s }, stage === s))}

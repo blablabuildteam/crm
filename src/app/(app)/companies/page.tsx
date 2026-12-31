@@ -8,8 +8,8 @@ export const dynamic = "force-dynamic";
 export default async function Companies({ searchParams }: PageProps<"/companies">) {
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q : "";
-  const stage = typeof sp.stage === "string" ? sp.stage : "";
-  const tier = typeof sp.tier === "string" ? sp.tier : "";
+  const stage = typeof sp.stage === "string" && (schema.stageEnum.enumValues as readonly string[]).includes(sp.stage) ? sp.stage : "";
+  const tier = sp.tier === "A" || sp.tier === "B" || sp.tier === "C" ? sp.tier : "";
   const label = typeof sp.label === "string" ? sp.label : "";
   const co = schema.companies;
   const where: (SQL | undefined)[] = [
@@ -28,7 +28,8 @@ export default async function Companies({ searchParams }: PageProps<"/companies"
   return (
     <>
       <PageHeader eyebrow="Records" title="Companies" sub={`${rows.length}${rows.length === 300 ? "+" : ""} bedrijven`} />
-      <form><input name="q" defaultValue={q} placeholder="Zoek op naam, domein of branche…" className="w-full rounded-xl px-4 py-2.5" /></form>
+      <form><input name="q" defaultValue={q} placeholder="Zoek op naam, domein of branche…" className="w-full rounded-xl px-4 py-2.5" />
+        {Object.entries({ stage, tier, label }).filter(([, v]) => v).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}</form>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-faint">Tier</span>
         {["", "A", "B", "C"].map((t) => <Link key={t} href={qs({ tier: t })} className={`rounded-full px-3 py-1 text-xs ring-1 ring-inset ${tier === t ? "bg-white/10 text-ink ring-white/20" : "text-muted ring-line hover:text-ink"}`}>{t || "Alle"}</Link>)}
@@ -38,7 +39,7 @@ export default async function Companies({ searchParams }: PageProps<"/companies"
       </div>
       <div className="flex flex-wrap gap-2">
         {["", "sourced", "contacted", "engaged", "positive", "vibe_check", "proposal", "won"].map((s) => (
-          <Link key={s} href={`/companies?${new URLSearchParams({ ...(q ? { q } : {}), ...(s ? { stage: s } : {}) })}`}
+          <Link key={s} href={qs({ stage: s })}
             className={`rounded-full px-3 py-1 text-xs ring-1 ring-inset ${stage === s ? "bg-white/10 text-ink ring-white/20" : "text-muted ring-line hover:text-ink"}`}>{s ? STAGE_LABEL[s] : "Alle"}</Link>))}
       </div>
       <Card pad={false}><div className="px-4 pb-2">

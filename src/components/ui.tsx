@@ -105,3 +105,8 @@ export const ago = (d: Date) => {
   if (s < 86400 * 30) return `${Math.floor(s / 86400)} d`;
   return d.toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
 };
+
+/** Melding bovenaan een pagina na een actie (?ok=… in de URL). */
+export const Notice = ({ tone = "good", children }: { tone?: "good" | "warn" | "bad"; children: ReactNode }) => (
+  <div role="status" className={`rounded-xl border px-4 py-3 text-sm ${tone === "good" ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-200" : tone === "warn" ? "border-amber-400/30 bg-amber-400/10 text-amber-200" : "border-rose-400/30 bg-rose-400/10 text-rose-200"}`}>{children}</div>
+);

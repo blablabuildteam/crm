@@ -1,3 +1,4 @@
+import { safeUrl } from "@/lib/domain";
 import { asc, desc, eq, isNotNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Attribution, VibeCheck, WebsiteRequest } from "@/db/schema";
@@ -10,6 +11,8 @@ import { FreeScanActions } from "@/components/free-scan-actions";
 import { newVibeCheckAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+/** Acties op deze pagina roepen Claude, Apollo of Securitycheck aan: ruim de tijd geven. */
+export const maxDuration = 120;
 
 const fmt = (iso?: string | Date | null) => (iso ? new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "short" }) : "–");
 const SEV: [string, string, "bad" | "warn" | "neutral"][] = [["critical", "kritiek", "bad"], ["high", "hoog", "bad"], ["medium", "middel", "warn"], ["low", "laag", "neutral"]];
@@ -67,7 +70,7 @@ export default async function VibeChecks({ searchParams }: PageProps<"/vibe-chec
       <PageHeader eyebrow="Security" title="Vibe Checks" sub="Aanvragen via de website, lopende scans en rapporten. Scannen kan alleen met toestemming: een getekende opdracht, of een pre-scan-aanvraag met toestemming via de website." />
       {typeof sp.vcfout === "string" && <p className="rounded-xl bg-red-400/10 px-4 py-3 text-sm text-red-300">{sp.vcfout}</p>}
       {sp.vc === "gestart" && <p className="rounded-xl bg-emerald-400/10 px-4 py-3 text-sm text-emerald-300">Scan gestart. Het rapport verschijnt hier vanzelf, meestal binnen 20–40 minuten.</p>}
-      {!ready && <p className="rounded-xl border border-line px-4 py-3 text-sm text-muted">De koppeling met Securitycheck staat nog niet aan (SECURITYCHECK_SECRET). Starten kan dan alleen in <a href={SECURITYCHECK_URL} target="_blank" className="text-violet-300 hover:underline">Securitycheck zelf ↗</a>.</p>}
+      {!ready && <p className="rounded-xl border border-line px-4 py-3 text-sm text-muted">De koppeling met Securitycheck staat nog niet aan (SECURITYCHECK_SECRET). Starten kan dan alleen in <a href={safeUrl(SECURITYCHECK_URL) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-violet-300 hover:underline">Securitycheck zelf ↗</a>.</p>}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Gratis scans open" value={open.length} sub={`${count("start")} nog te starten`} />
@@ -109,7 +112,7 @@ export default async function VibeChecks({ searchParams }: PageProps<"/vibe-chec
 
       {running.length > 0 && <Card title="Lopende scans">
         <Table head={["Bedrijf", "Domein", "Niveau", "Gestart", "Door", ""]} rows={running.map((r) => [<A key="a" href={`/companies/${r.id}`}>{r.name}</A>, r.vibeCheckRun!.domain, r.vibeCheckRun!.level,
-          fmt(r.vibeCheckRun!.startedAt), r.vibeCheckRun!.startedBy, r.vibeCheckRun!.scanUrl ? <a key="l" href={r.vibeCheckRun!.scanUrl} target="_blank" className="text-xs text-violet-300 hover:underline">Live ↗</a> : ""])} />
+          fmt(r.vibeCheckRun!.startedAt), r.vibeCheckRun!.startedBy, r.vibeCheckRun!.scanUrl ? <a key="l" href={safeUrl(r.vibeCheckRun!.scanUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-xs text-violet-300 hover:underline">Live ↗</a> : ""])} />
       </Card>}
 
       <Card title="Rapporten">
@@ -119,7 +122,7 @@ export default async function VibeChecks({ searchParams }: PageProps<"/vibe-chec
             return [<span key="a"><A href={`/companies/${r.id}`}>{r.name}</A><span className="block text-xs text-faint">{v.kind === "prescan" ? "gratis scan" : "Vibe Check"}</span></span>, <span key="g" className="text-lg font-semibold">{v.grade ?? "–"}</span>,
               <span key="c" className="flex flex-wrap gap-1">{sevPills(v)}</span>,
               <span key="h" className="text-xs text-muted">{v.headline ?? "–"}</span>, fmt(r.vibeCheckAt),
-              v.reportUrl ? <a key="l" href={v.reportUrl} target="_blank" className="text-xs text-violet-300 hover:underline">Rapport ↗</a> : ""];
+              v.reportUrl ? <a key="l" href={safeUrl(v.reportUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-xs text-violet-300 hover:underline">Rapport ↗</a> : ""];
           })} />}
       </Card>
 

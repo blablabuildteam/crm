@@ -1,3 +1,4 @@
+import { isUuid } from "@/lib/ids";
 import { eq, sql } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
@@ -12,6 +13,7 @@ export const maxDuration = 300;
 
 export default async function TargetGroup({ params, searchParams }: PageProps<"/target-groups/[id]">) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
+  if (!isUuid(id)) notFound();
   const d = db();
   const LIMIT = 500;
   const [[g], [{ month }], boxes, rows, [{ members }]] = await Promise.all([
@@ -133,7 +135,7 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
             <span key="l" className="text-xs text-muted">{co.labels.slice(0, 4).join(" · ")}</span>, co.employeeCount ?? "–", contacts, verified, <StageBadge key="s" stage={co.stage} />])} />
       </Card>
       <form action={deleteTargetGroup} className="flex items-center gap-3 text-xs text-faint"><input type="hidden" name="targetGroupId" value={id} />
-        <Button variant="ghost">Doelgroep verwijderen</Button><span>De bedrijven en contacten blijven in het CRM; alleen deze groep verdwijnt.</span></form>
+        <Button variant="ghost" confirm="Deze doelgroep verwijderen? Bedrijven en contacten blijven in het CRM; campagnes op deze groep schrijven daarna niemand nieuw meer in.">Doelgroep verwijderen</Button><span>De bedrijven en contacten blijven in het CRM; alleen deze groep verdwijnt.</span></form>
     </>
   );
 }

@@ -1,7 +1,7 @@
 import { desc, eq, isNotNull, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { db, schema } from "@/db";
-import { Card, Stat, A, Button, StageBadge, pct, PageHeader, Avatar, ago, STAGE_LABEL, Pill } from "@/components/ui";
+import { Card, Stat, A, Button, StageBadge, pct, PageHeader, Avatar, ago, STAGE_LABEL, Pill, Notice } from "@/components/ui";
 import { Funnel, InlineBar } from "@/components/funnel";
 import { readSession, SESSION_COOKIE } from "@/lib/session";
 import { syncNow } from "./actions";
@@ -13,7 +13,8 @@ import { Coach } from "@/components/coach";
 
 export const dynamic = "force-dynamic";
 
-export default async function Dashboard() {
+export default async function Dashboard({ searchParams }: PageProps<"/">) {
+  const sp = await searchParams;
   const d = db();
   const n = (q: ReturnType<typeof sql>) => sql<number>`(${q})::int`;
   // Alles tegelijk ophalen: één rondje naar de database in plaats van zeven na elkaar
@@ -73,6 +74,8 @@ export default async function Dashboard() {
         title={<>{greet}{user && <>, <span className="vibe-text">{user}</span></>}</>}
         sub={k.meetings7 || k.positive7 ? `Deze week: ${k.positive7} positieve replies en ${k.meetings7} meetings geboekt.` : "Kleine lijst, echte hooks. Dit is je pipeline."}
         right={<form action={syncNow}><Button variant="ghost">↻ Sync met Apollo</Button></form>} />
+      {sp.sync === "ok" && <Notice>✓ Gesynchroniseerd met Apollo.</Notice>}
+      {sp.sync === "fout" && <Notice tone="bad">Synchroniseren met Apollo lukte niet. Probeer het zo nog eens; blijft het misgaan, kijk dan in Instellingen of APOLLO_KEY klopt.</Notice>}
       <Suspense fallback={<div className="h-24 animate-pulse rounded-2xl bg-white/[0.03]" />}><Coach /></Suspense>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">

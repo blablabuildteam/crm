@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addBusinessDays, hasUnfilled, holidays, inSendWindow, render } from "@/lib/schedule";
+import { addBusinessDays, amsterdamToIso, endOfAmsterdamDay, hasUnfilled, holidays, inSendWindow, render } from "@/lib/schedule";
 
 const ams = (d: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
 
@@ -61,5 +61,18 @@ describe("holidays", () => {
   });
   it("Koningsdag op zondag schuift naar zaterdag (2025)", () => {
     expect(holidays(2025).get("2025-04-26")).toBe("Koningsdag");
+  });
+});
+
+describe("Nederlandse tijd op een UTC-server", () => {
+  it("einde van de dag: winter en zomer", () => {
+    expect(endOfAmsterdamDay(new Date("2026-12-30T22:30:00Z")).toISOString()).toBe("2026-12-30T22:59:59.999Z");
+    expect(endOfAmsterdamDay(new Date("2026-12-30T23:30:00Z")).toISOString()).toBe("2026-12-31T22:59:59.999Z"); // al 31 dec in NL
+    expect(endOfAmsterdamDay(new Date("2027-07-01T10:00:00Z")).toISOString()).toBe("2027-07-01T21:59:59.999Z");
+  });
+  it("formuliertijd is Nederlandse tijd", () => {
+    expect(amsterdamToIso("2027-01-05T14:00")).toBe("2027-01-05T13:00:00.000Z");
+    expect(amsterdamToIso("2027-07-05T14:00")).toBe("2027-07-05T12:00:00.000Z");
+    expect(amsterdamToIso("onzin")).toBeNull();
   });
 });

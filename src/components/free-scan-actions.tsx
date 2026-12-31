@@ -1,3 +1,4 @@
+import { safeUrl } from "@/lib/domain";
 import type { schema } from "@/db";
 import { Button } from "@/components/ui";
 import { freeScanStepAction, startPrescanAction } from "@/app/(app)/actions";
@@ -11,10 +12,10 @@ const quiet = "rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-inset ring
 export function FreeScanActions({ co, phase, back }: { co: typeof schema.companies.$inferSelect; phase: FreeScanPhase; back: string }) {
   const r = co.websiteRequest!;
   const hidden = <><input type="hidden" name="companyId" value={co.id} /><input type="hidden" name="back" value={back} /></>;
-  const report = co.vibeCheck?.reportUrl && <a href={co.vibeCheck.reportUrl} target="_blank" className={link}>Rapport ↗</a>;
+  const report = co.vibeCheck?.reportUrl && <a href={safeUrl(co.vibeCheck.reportUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className={link}>Rapport ↗</a>;
 
   if (phase === "start") {
-    if (!securitycheckReady()) return <a href={SECURITYCHECK_URL} target="_blank" className={link}>Start in Securitycheck ↗</a>;
+    if (!securitycheckReady()) return <a href={safeUrl(SECURITYCHECK_URL) ?? undefined} target="_blank" rel="noopener noreferrer" className={link}>Start in Securitycheck ↗</a>;
     return (
       <form action={startPrescanAction} className="flex flex-wrap items-center gap-3">
         {hidden}
@@ -22,7 +23,7 @@ export function FreeScanActions({ co, phase, back }: { co: typeof schema.compani
         <Button>Scan starten</Button>
       </form>);
   }
-  if (phase === "running") return co.vibeCheckRun?.scanUrl ? <a href={co.vibeCheckRun.scanUrl} target="_blank" className={link}>Live volgen ↗</a> : null;
+  if (phase === "running") return co.vibeCheckRun?.scanUrl ? <a href={safeUrl(co.vibeCheckRun.scanUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className={link}>Live volgen ↗</a> : null;
   if (phase === "discuss") return (
     <div className="flex flex-wrap items-center gap-3">
       <a href={mailto(resultMail(co))} className={quiet}>Mail klaarzetten</a>

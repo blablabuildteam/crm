@@ -69,3 +69,9 @@ export function render(tpl: string, vars: Record<string, string | null | undefin
   return tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k: string) => vars[k] ?? m).replace(/\n{3,}/g, "\n\n").trim();
 }
 export const hasUnfilled = (s: string) => /\{\{\s*\w+\s*\}\}/.test(s);
+
+/** Einde van de dag in Nederland (de server draait in UTC). */
+export function endOfAmsterdamDay(d = new Date()) {
+  const ymdNl = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(d);
+  return new Date(new Date(amsterdamToIso(`${ymdNl}T23:59`)!).getTime() + 59_999);
+}

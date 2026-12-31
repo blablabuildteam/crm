@@ -2,13 +2,17 @@
 
 Live op `securitycheck-one.vercel.app` sinds 11 december 2026 (commit `ae1e467`). Gebouwd volgens de spec van het CRM, met een paar afwijkingen die hieronder staan.
 
-## Wat het CRM-team nog moet doen
+## Status aan de CRM-kant
 
-1. **CRM opnieuw deployen.** `SECURITYCHECK_SECRET` staat in het Vercel-project `crm` (production en preview), maar een env-wijziging werkt pas na een nieuwe deploy. Een testmelding met de juiste secret gaf op 11 december nog `401`.
-2. **De webhook laten checken op `SECURITYCHECK_SECRET`.** In het project staat ook een `WEBHOOK_SECRET`. Securitycheck stuurt `SECURITYCHECK_SECRET` mee in `x-webhook-secret`.
-3. **Geen `callbackUrl` meer meesturen.** Securitycheck negeert dat veld. De melding gaat altijd naar `https://crm.blablabuild.com/api/webhooks/vibecheck` (env `CRM_WEBHOOK_URL` in Securitycheck).
-4. **`consent.agreementDate` als `JJJJ-MM-DD` sturen**, anders volgt een `400`.
-5. **Dubbele meldingen afvangen op `runId`.** Als het CRM traag of even onbereikbaar is, probeert Securitycheck het opnieuw. Zo kan dezelfde melding twee keer aankomen.
+Alle punten die Securitycheck vroeg, zitten erin (gecontroleerd met tests in `tests/integration/inbound.test.ts`):
+
+- `/api/webhooks/vibecheck` accepteert **alleen** `SECURITYCHECK_SECRET` (niet het algemene `WEBHOOK_SECRET`).
+- Er gaat geen `callbackUrl` meer mee; `consent.agreementDate` is altijd `JJJJ-MM-DD`.
+- Dubbele meldingen worden afgevangen op `runId`: geen dubbele taken of Slack-meldingen.
+- Een melding wordt eerst gekoppeld aan het bedrijf waarvoor de scan is gestart (`crmCompanyId`, dan `runId`), pas
+  daarna op domein. Zo komt een scan van `app.acme.nl` netjes bij Acme terecht.
+- Een oude melding die later binnenkomt, overschrijft nooit een nieuwer rapport.
+- Komt er na 24 uur geen melding, dan kan de scan op de bedrijfspagina worden vrijgegeven en opnieuw gestart.
 
 De secret zelf hoeft niemand te kopiëren, want hij staat al in beide projecten. Wie hem toch nodig heeft (bijvoorbeeld om te testen), kan hem bij Jesse opvragen.
 

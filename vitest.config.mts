@@ -7,7 +7,7 @@ import path from "node:path";
  * een echte mail versturen, Apollo-credits verbruiken of een domein scannen.
  */
 export default defineConfig({
-  resolve: { alias: { "@": path.resolve(__dirname, "src") } },
+  resolve: { alias: { "@": path.resolve(import.meta.dirname, "src") } },
   test: {
     environment: "node",
     globalSetup: ["tests/support/global-setup.ts"],
