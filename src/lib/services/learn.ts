@@ -80,6 +80,11 @@ export async function weeklyLearningIfDue() {
   const [last] = await db().select({ at: learnings.createdAt }).from(learnings).where(and(eq(learnings.kind, "insight"), eq(learnings.title, "Leerrapport")))
     .orderBy(desc(learnings.createdAt)).limit(1);
   if (last && now.getTime() - last.at.getTime() < 6 * 864e5) return { skipped: "deze week al gedaan" };
+  // Hooguit één poging per 6 uur: faalt Claude, dan niet elke cron-run opnieuw (en opnieuw betalen).
+  const slot = await db().execute(sql`
+    insert into locks (name, until) values ('learning:weekly-attempt', now() + interval '6 hours')
+    on conflict (name) do update set until = excluded.until where locks.until < now() returning name`);
+  if (!slot.rows.length) return { skipped: "vorige poging minder dan 6 uur geleden" };
   return runLearningReport();
 }
 
@@ -111,8 +116,15 @@ export async function applyLearning(id: string, by: string) {
 }
 
 /**
+ * Een event hoort bij deze inschrijving (niet bij een eerdere campagne van dezelfde persoon). Oude events zonder
+ * enrollment_id tellen alleen mee als ze na de inschrijving vielen.
+ */
+const EVENT_OF_ENROLLMENT = sql.raw(`(ev.enrollment_id = e.id or (ev.enrollment_id is null and ev.contact_id = e.contact_id and ev.occurred_at >= e.enrolled_at))`);
+
+/**
  * Vangrails: pauzeert automatisch wat de afzender of de naam schaadt, en meldt het.
  * Mailbox: > 4% bounces bij ≥ 40 verstuurd (14 dagen). Variant: > 2% afmeldingen/spam of ≥ 2 spamklachten bij ≥ 40 bereikt.
+ * Alleen sinds de laatste keer aanzetten: wie een gepauzeerde variant/mailbox na een fix weer aanzet, begint met een schone lei.
  */
 export async function runGuardrails() {
   const d = db();
@@ -123,7 +135,7 @@ export async function runGuardrails() {
       count(distinct case when ev.type = 'sent' then e.id end)::int as sent,
       count(distinct case when ev.type = 'bounced' then e.id end)::int as bounced
     from mailboxes m join enrollments e on e.mailbox_id = m.id
-    join events ev on ev.contact_id = e.contact_id and ev.occurred_at >= ${since}
+    join events ev on ${EVENT_OF_ENROLLMENT} and ev.occurred_at >= greatest(${since}, m.activated_at)
     where m.active group by m.id`);
   for (const b of boxes.rows as { id: string; email: string; sent: number; bounced: number }[]) {
     if (b.sent < 40 || b.bounced / b.sent <= 0.04) continue;
@@ -139,7 +151,7 @@ export async function runGuardrails() {
       count(distinct case when ev.type in ('unsubscribed', 'spam_complaint') then e.id end)::int as unsub,
       count(distinct case when ev.type = 'spam_complaint' then e.id end)::int as spam
     from variants v join campaigns c on c.id = v.campaign_id join enrollments e on e.variant_id = v.id
-    join events ev on ev.contact_id = e.contact_id and ev.occurred_at >= ${since}
+    join events ev on ${EVENT_OF_ENROLLMENT} and ev.occurred_at >= greatest(${since}, v.activated_at)
     where v.active group by v.id, c.name`);
   for (const v of vs.rows as { id: string; key: string; name: string; campaign: string; sent: number; unsub: number; spam: number }[]) {
     if (v.sent < 40 || (v.unsub / v.sent <= 0.02 && v.spam < 2)) continue;

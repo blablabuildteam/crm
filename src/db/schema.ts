@@ -47,6 +47,8 @@ export type WebsiteRequest = {
   built?: string | null; data?: string | null; stage?: string | null; risk?: string | null; ref?: string | null;
   ownershipVerifiedBy?: string | null;
   attribution?: Attribution | null;
+  /** De scan die op deze toestemming is gestart: één toestemming = één gratis scan. */
+  usedRunId?: string | null;
 };
 
 export type MailCheck = {
@@ -177,8 +179,9 @@ export const contacts = pgTable("contacts", {
 /** Eén regel uit een geïmporteerde lijst: bedrijf of domein, met het haakje waarom we ze benaderen. */
 export type ListItem = {
   q: string; hook?: string; url?: string;
-  status: "open" | "found" | "not_found" | "excluded";
-  companyId?: string; matched?: string; matchedDomain?: string; exact?: boolean;
+  /** review: Apollo vond alleen een bedrijf met een andere naam; pas na "klopt" halen we het binnen (kost credits). */
+  status: "open" | "found" | "not_found" | "excluded" | "review";
+  companyId?: string; matched?: string; matchedDomain?: string; exact?: boolean; confirmed?: boolean;
 };
 
 export const targetGroups = pgTable("target_groups", {
@@ -194,7 +197,8 @@ export const targetGroups = pgTable("target_groups", {
   /** Aantal bedrijven dat Apollo voor deze filters vindt (bijgewerkt bij elke sourcing-run). */
   apolloTotal: integer("apollo_total"),
   /** Laatste Apollo-pagina die binnen is; de volgende run gaat verder bij +1. */
-  sourcedPages: integer("sourced_pages").notNull().default(0),
+  /** null = groep van vóór het bijhouden (positie wordt geschat); 0 = vanaf het begin. */
+  sourcedPages: integer("sourced_pages").default(0),
   /** Doelgroep uit een eigen lijst (bv. gasten van een podcast) i.p.v. Apollo-filters. */
   importList: jsonb("import_list").$type<ListItem[]>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

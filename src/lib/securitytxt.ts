@@ -25,9 +25,12 @@ export function parseSecurityTxt(text: string, url: string | null): SecurityTxt 
   else if (!exp || isNaN(exp.getTime())) issues.push("Expires is geen geldige datum");
   const expired = !!exp && !isNaN(exp.getTime()) && exp.getTime() < Date.now();
   if (expired) issues.push(`verlopen sinds ${exp!.toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" })}`);
-  const status: SecurityTxt["status"] = !contact.length ? "ongeldig" : expired ? "verlopen" : "ok";
+  // RFC 9116: Contact én Expires zijn verplicht.
+  const status: SecurityTxt["status"] = !contact.length || !exp || isNaN(exp.getTime()) ? "ongeldig" : expired ? "verlopen" : "ok";
   const finding = status === "verlopen" ? `jullie security.txt is ${issues.at(-1)}`
-    : status === "ongeldig" ? "jullie security.txt mist een contactadres, dus een melder weet nog steeds niet waar die terechtkan" : null;
+    : status === "ongeldig" ? (!contact.length
+      ? "jullie security.txt mist een contactadres, dus een melder weet nog steeds niet waar die terechtkan"
+      : "jullie security.txt mist een geldige vervaldatum (Expires), die volgens de standaard verplicht is") : null;
   return {
     status, url, contact, expires, issues, finding, checkedAt: new Date().toISOString(),
     policy: fields.get("policy")?.[0] ?? null, encryption: fields.get("encryption")?.[0] ?? null, hiring: fields.get("hiring")?.[0] ?? null,
@@ -35,26 +38,31 @@ export function parseSecurityTxt(text: string, url: string | null): SecurityTxt 
   };
 }
 
-/** Haalt security.txt op. Geen bestand = "ontbreekt"; geen verbinding = "onbekend" (dan zeggen we er niets over). */
+/**
+ * Haalt security.txt op. Alleen als de server op beide plekken duidelijk "bestaat niet" zegt (404/410, of een gewone
+ * webpagina in plaats van het bestand) is het "ontbreekt". Geblokkeerd (403/429), serverfout of geen verbinding =
+ * "onbekend": dan zeggen we er niets over, want een onterechte claim in een cold mail is erger dan geen claim.
+ */
 export async function checkSecurityTxt(domain: string): Promise<SecurityTxt> {
   const host = domain.replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0].toLowerCase();
-  let reached = false;
+  let absent = 0;
   for (const path of ["/.well-known/security.txt", "/security.txt"]) {
     const url = `https://${host}${path}`;
     try {
       const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "text/plain" }, redirect: "follow", signal: AbortSignal.timeout(6000), cache: "no-store" });
-      reached = true;
+      if (res.status === 404 || res.status === 410) { absent++; continue; }
       if (!res.ok) continue;
       const type = res.headers.get("content-type") ?? "";
       const text = (await res.text()).slice(0, 32_000);
       // Veel sites geven een HTML-pagina met status 200 voor elk pad: dat is geen security.txt.
-      if (/html/i.test(type) || /<html|<!doctype/i.test(text.slice(0, 500)) || !/^\s*contact\s*:/im.test(text) && !/^\s*expires\s*:/im.test(text)) continue;
+      if (/html/i.test(type) || /<html|<!doctype/i.test(text.slice(0, 500)) || !/^\s*contact\s*:/im.test(text) && !/^\s*expires\s*:/im.test(text)) { absent++; continue; }
       return parseSecurityTxt(text, res.url || url);
     } catch { /* time-out of geen verbinding: volgende plek proberen */ }
   }
+  const missing = absent === 2;
   return {
-    status: reached ? "ontbreekt" : "onbekend", url: null, contact: [], expires: null, policy: null, encryption: null, hiring: null, languages: null, canonical: null,
-    issues: reached ? ["geen security.txt gevonden"] : [], checkedAt: new Date().toISOString(),
-    finding: reached ? `${host} heeft geen security.txt, dus wie een lek in jullie app vindt, weet niet waar die het kan melden` : null,
+    status: missing ? "ontbreekt" : "onbekend", url: null, contact: [], expires: null, policy: null, encryption: null, hiring: null, languages: null, canonical: null,
+    issues: missing ? ["geen security.txt gevonden"] : [], checkedAt: new Date().toISOString(),
+    finding: missing ? `${host} heeft geen security.txt, dus wie een lek in jullie app vindt, weet niet waar die het kan melden` : null,
   };
 }

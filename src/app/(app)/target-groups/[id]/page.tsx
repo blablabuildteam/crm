@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import { Card, Table, A, Button, Field, StageBadge, Pill, Stat } from "@/components/ui";
 import { TIER_INFO } from "@/lib/signals";
 import { CREDITS_PER_COMPANY, COMPANIES_PER_PAGE, PRESETS } from "@/lib/presets";
-import { runSourcing, resetSourcing, appendToList, deleteTargetGroup, createCampaign, refreshSignalsAction } from "../../actions";
+import { runSourcing, resetSourcing, appendToList, reviewListItem, deleteTargetGroup, createCampaign, refreshSignalsAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
 // Sourcen van meerdere pagina's kan even duren (Apollo + DNS-checks).
@@ -13,7 +13,8 @@ export const maxDuration = 300;
 export default async function TargetGroup({ params, searchParams }: PageProps<"/target-groups/[id]">) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const d = db();
-  const [[g], [{ month }], boxes, rows] = await Promise.all([
+  const LIMIT = 500;
+  const [[g], [{ month }], boxes, rows, [{ members }]] = await Promise.all([
     d.select().from(schema.targetGroups).where(eq(schema.targetGroups.id, id)),
     d.select({ month: sql<number>`count(*)::int` }).from(schema.contacts).where(sql`${schema.contacts.email} is not null and ${schema.contacts.createdAt} >= date_trunc('month', now())`),
     d.select({ id: schema.mailboxes.id, email: schema.mailboxes.email }).from(schema.mailboxes).where(eq(schema.mailboxes.active, true)),
@@ -25,14 +26,16 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
     tech: sql<boolean>`exists (select 1 from contacts c where c.company_id = ${schema.companies.id} and c.role in ('tech','founder_tech'))`,
     linkedin: sql<boolean>`exists (select 1 from contacts c where c.company_id = ${schema.companies.id} and c.linkedin_url is not null)`,
   }).from(schema.targetGroupMembers).innerJoin(schema.companies, eq(schema.targetGroupMembers.companyId, schema.companies.id))
-    .where(eq(schema.targetGroupMembers.targetGroupId, id)).limit(500),
+    .where(eq(schema.targetGroupMembers.targetGroupId, id)).limit(LIMIT),
+    d.select({ members: sql<number>`count(*)::int` }).from(schema.targetGroupMembers).where(eq(schema.targetGroupMembers.targetGroupId, id)),
   ]);
   if (!g) notFound();
   const done = typeof sp.bedrijven === "string";
   // Apollo telt het totaal bij de eerste run; daarvoor alleen de schatting uit het recept.
   const preset = Object.values(PRESETS).find((p) => p.label === g.label);
   const total = g.apolloTotal;
-  const fetched = g.sourcedPages * COMPANIES_PER_PAGE;
+  // Oude groepen (null): positie schatten uit het aantal bedrijven, net als bij het sourcen.
+  const fetched = g.sourcedPages != null ? g.sourcedPages * COMPANIES_PER_PAGE : Math.floor(members / COMPANIES_PER_PAGE) * COMPANIES_PER_PAGE;
   const left = total != null ? Math.max(0, total - fetched) : null;
   const pagesLeft = left != null ? Math.ceil(left / COMPANIES_PER_PAGE) : null;
   const list = g.importList;
@@ -59,12 +62,12 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
             <input type="hidden" name="targetGroupId" value={id} />
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-lg border border-line px-2 py-2"><div className="text-lg font-semibold">{total ?? (preset ? `± ${Math.round(preset.approx / 2)}` : "?")}</div><div className="text-[11px] text-muted">{total != null ? "in Apollo" : "geschat, telt bij 1e klik"}</div></div>
-              <div className="rounded-lg border border-line px-2 py-2"><div className="text-lg font-semibold">{rows.length}</div><div className="text-[11px] text-muted">binnen</div></div>
+              <div className="rounded-lg border border-line px-2 py-2"><div className="text-lg font-semibold">{members}</div><div className="text-[11px] text-muted">binnen</div></div>
               <div className="rounded-lg border border-line px-2 py-2"><div className="text-lg font-semibold">{list ? listOpen : left ?? "?"}</div><div className="text-[11px] text-muted">{pagesLeft != null ? `nog te halen (${pagesLeft} pag.)` : "nog te halen"}</div></div>
             </div>
             {complete
               ? <p className="text-sm text-muted">Alles uit deze doelgroep is binnen. Over een paar weken kun je opnieuw beginnen bij pagina 1 om nieuwe bedrijven te vinden.</p>
-              : <label className="block text-sm"><span className="mb-1.5 block text-xs font-medium text-muted">Hoeveel bedrijven nu ophalen{!list && g.sourcedPages > 0 ? ` (gaat verder na de eerste ${fetched})` : ""}</span>
+              : <label className="block text-sm"><span className="mb-1.5 block text-xs font-medium text-muted">Hoeveel bedrijven nu ophalen{!list && fetched > 0 ? ` (gaat verder na de eerste ${fetched})` : ""}</span>
                   <select name="pages" defaultValue="1" className="w-full rounded-lg px-3 py-2">
                     {[1, 2, 4].map((n) => <option key={n} value={n}>{n * COMPANIES_PER_PAGE} bedrijven · ≈ {n * COMPANIES_PER_PAGE * CREDITS_PER_COMPANY} credits · ± {n} min</option>)}
                   </select></label>}
@@ -76,7 +79,7 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
             </div>
             {!complete && <Button>Sourcen</Button>}
           </form>
-          {!list && g.sourcedPages > 0 && <form action={resetSourcing} className="mt-2"><input type="hidden" name="targetGroupId" value={id} /><Button variant="ghost">↺ Opnieuw vanaf pagina 1</Button></form>}
+          {!list && fetched > 0 && <form action={resetSourcing} className="mt-2"><input type="hidden" name="targetGroupId" value={id} /><Button variant="ghost" confirm="Opnieuw vanaf pagina 1? Bedrijven die er al in staan blijven staan; nieuwe lookups kosten weer credits.">↺ Opnieuw vanaf pagina 1</Button></form>}
         </Card>
         <Card title="Campagne starten voor deze doelgroep">
           <form action={createCampaign} className="space-y-3">
@@ -97,19 +100,22 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
           </form>
         </Card>
       </div>
-      {list && <Card title={`Lijst (${list.length} regels)`} right={<span className="text-xs text-faint">{list.filter((x) => x.status === "found").length} gevonden · {list.filter((x) => x.status === "not_found").length} niet gevonden · {list.filter((x) => x.status === "excluded").length} uitgesloten · {listOpen} open</span>}>
-        <Table head={["Regel", "Gevonden als", "Haakje", "Status"]} rows={list.map((x) => [
+      {list && <Card title={`Lijst (${list.length} regels)`} right={<span className="text-xs text-faint">{list.filter((x) => x.status === "found").length} gevonden · {list.filter((x) => x.status === "not_found").length} niet gevonden · {list.filter((x) => x.status === "excluded").length} uitgesloten{list.some((x) => x.status === "review") ? ` · ${list.filter((x) => x.status === "review").length} controleren` : ""} · {listOpen} open</span>}>
+        <Table head={["Regel", "Gevonden als", "Haakje", "Status"]} rows={list.map((x, i) => [
           x.url ? <A key="q" href={x.url}>{x.q}</A> : x.q,
           x.matched ? <span key="m">{x.companyId ? <A href={`/companies/${x.companyId}`}>{x.matched}</A> : x.matched} <span className="text-xs text-faint">{x.matchedDomain}</span>{!x.exact && <Pill tone="accent">controleren</Pill>}</span> : "–",
           <span key="h" className="text-xs text-muted">{x.hook ?? "–"}</span>,
-          x.status === "found" ? <Pill key="s" tone="good">binnen</Pill> : x.status === "not_found" ? <Pill key="s" tone="neutral">niet in Apollo</Pill> : x.status === "excluded" ? <Pill key="s" tone="neutral">uitgesloten</Pill> : <Pill key="s" tone="neutral">open</Pill>])} />
+          x.status === "found" ? <Pill key="s" tone="good">binnen</Pill> : x.status === "not_found" ? <Pill key="s" tone="neutral">niet in Apollo</Pill> : x.status === "excluded" ? <Pill key="s" tone="neutral">uitgesloten</Pill>
+            : x.status === "review" ? <span key="s" className="flex flex-wrap items-center gap-1.5"><span className="text-xs text-muted">Zelfde bedrijf?</span>
+              {[["1", "Klopt"], ["0", "Verkeerd"]].map(([ok, label]) => <form key={ok} action={reviewListItem}><input type="hidden" name="targetGroupId" value={id} /><input type="hidden" name="index" value={i} /><input type="hidden" name="ok" value={ok} /><Button variant="ghost">{label}</Button></form>)}</span>
+            : <Pill key="s" tone="neutral">open</Pill>])} />
         <form action={appendToList} className="mt-3 space-y-2"><input type="hidden" name="targetGroupId" value={id} />
           <Field label="Regels toevoegen (naam of domein ; haakje ; link)" name="list" textarea /><Button variant="ghost">Toevoegen</Button></form>
       </Card>}
       {rows.length > 0 && (() => {
         const ready = rows.filter((r) => r.verified > 0).length;
         const q = [
-          ["Bedrijven", rows.length, ""],
+          ["Bedrijven", rows.length, members > rows.length ? `eerste ${LIMIT} van ${members}` : ""],
           ["Met domein", rows.filter((r) => r.co.domain).length, "nodig voor mailcheck en scan"],
           ["Founder/CEO gevonden", rows.filter((r) => r.founder).length, ""],
           ["CTO/tech gevonden", rows.filter((r) => r.tech).length, ""],
@@ -117,10 +123,10 @@ export default async function TargetGroup({ params, searchParams }: PageProps<"/
           ["LinkedIn-profiel", rows.filter((r) => r.linkedin).length, "voor de LinkedIn-stappen"],
         ] as const;
         return <Card title="Datakwaliteit" right={<span className="text-xs text-faint">{ready} van {rows.length} bedrijven klaar om te mailen</span>}>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-6">{q.map(([l, v, sub]) => <Stat key={l} label={l} value={`${v}`} sub={l === "Bedrijven" ? "" : `${Math.round((Number(v) / rows.length) * 100)}%${sub ? ` · ${sub}` : ""}`} />)}</div>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-6">{q.map(([l, v, sub]) => <Stat key={l} label={l} value={`${v}`} sub={l === "Bedrijven" ? String(sub) : `${Math.round((Number(v) / rows.length) * 100)}%${sub ? ` · ${sub}` : ""}`} />)}</div>
         </Card>;
       })()}
-      <Card title={`Bedrijven (${rows.length})`}>
+      <Card title={members > rows.length ? `Bedrijven (eerste ${LIMIT} van ${members})` : `Bedrijven (${members})`}>
         <Table head={["Bedrijf", "Tier", "Labels", "FTE", "Contacten", "Geverifieerd", "Fase"]}
           rows={[...rows].sort((a, b) => (a.co.tier ?? "Z").localeCompare(b.co.tier ?? "Z")).map(({ co, contacts, verified }) => [<A key="a" href={`/companies/${co.id}`}>{co.name}</A>,
             co.tier ? <Pill key="t" tone={co.tier === "A" ? "good" : co.tier === "B" ? "accent" : "neutral"}>{co.tier}</Pill> : "–",

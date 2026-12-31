@@ -24,6 +24,11 @@ describe("parseSecurityTxt", () => {
     expect(r.status).toBe("ongeldig");
     expect(r.finding).toMatch(/contactadres/);
   });
+  it("zonder Expires = ongeldig (RFC 9116: verplicht)", () => {
+    const r = parseSecurityTxt("Contact: mailto:s@acme.test", null);
+    expect(r.status).toBe("ongeldig");
+    expect(r.finding).toMatch(/Expires/);
+  });
 });
 
 describe("checkSecurityTxt: alleen het publieke bestand, niets anders", () => {
@@ -41,6 +46,12 @@ describe("checkSecurityTxt: alleen het publieke bestand, niets anders", () => {
     const f = mockFetch(() => new Response("nope", { status: 404 }));
     expect((await checkSecurityTxt("acme.test")).status).toBe("ontbreekt");
     expect(f.calls.map((c) => new URL(c.url).pathname)).toEqual(["/.well-known/security.txt", "/security.txt"]);
+  });
+  it("geblokkeerd (403) of serverfout = onbekend, nooit 'ontbreekt'", async () => {
+    mockFetch(when("/.well-known/", () => new Response("forbidden", { status: 403 })), () => new Response("nope", { status: 404 }));
+    expect((await checkSecurityTxt("acme.test")).status).toBe("onbekend");
+    mockFetch(() => new Response("oops", { status: 503 }));
+    expect((await checkSecurityTxt("acme.test")).finding).toBeNull();
   });
   it("geen verbinding = onbekend (dan zeggen we er niets over)", async () => {
     mockFetch(() => { throw new TypeError("fetch failed"); });

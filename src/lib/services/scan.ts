@@ -7,9 +7,10 @@ import { recordEvent } from "./events";
 import { recomputeCompany } from "./signals";
 import { addFollowupTask } from "./tasks";
 import { stopCompany } from "./stop";
+import { isFreeMail, safeUrl } from "@/lib/domain";
 
 const { contacts, companies, events } = schema;
-const FREE_MAIL = /@(gmail|googlemail|hotmail|outlook|live|icloud|me|yahoo|ziggo|kpnmail|proton|protonmail)\./i;
+const FREE_MAIL = { test: (email: string) => isFreeMail(email) };
 const SEV = ["kritiek", "critical", "hoog", "high", "middel", "medium", "laag", "low", "info"];
 
 export type ScanInput = {
@@ -39,18 +40,21 @@ export async function handleScanResult(input: ScanInput) {
   }
 
   const findings = [...(input.findings ?? [])].sort((a, b) => idx(a.severity) - idx(b.severity));
-  const scan: ScanResult = { score: input.score ?? null, grade: input.grade ?? null, summary: input.summary ?? null, reportUrl: input.reportUrl ?? null, url: input.url ?? null, findings: findings.slice(0, 25), raw: input.raw };
+  const scan: ScanResult = { score: input.score ?? null, grade: input.grade ?? null, summary: input.summary ?? null, reportUrl: safeUrl(input.reportUrl), url: safeUrl(input.url) ?? input.url ?? null, findings: findings.slice(0, 25), raw: input.raw };
+  // Zonder scan-id: één melding per persoon/domein per uur. Een tweede levering van dezelfde scan maakt geen tweede taak.
+  const externalId = input.id ?? `${input.ref ?? email ?? domain}:${new Date().toISOString().slice(0, 13)}`;
+  let fresh = true;
+  if (contact) {
+    fresh = !!(await recordEvent({ contactId: contact.id, type: "scan_completed", source: "zelfscan", externalId, payload: { ...scan, raw: undefined } }));
+  } else if (company) {
+    fresh = (await d.insert(events).values({ companyId: company.id, type: "scan_completed", source: "zelfscan", externalId, payload: { ...scan, raw: undefined } }).onConflictDoNothing().returning({ id: events.id })).length > 0;
+  }
+  if (!fresh) return { matched: !isNew, contactId: contact?.id ?? null, companyId: company?.id ?? null, duplicate: true };
   if (company) {
     await d.update(companies).set({ scan, scanAt: new Date(), updatedAt: sql`now()` }).where(eq(companies.id, company.id));
     await recomputeCompany(company.id);
   }
-  const externalId = input.id ?? `${input.ref ?? email ?? domain}:${new Date().toISOString().slice(0, 13)}`;
-  if (contact) {
-    await recordEvent({ contactId: contact.id, type: "scan_completed", source: "zelfscan", externalId, payload: { ...scan, raw: undefined } });
-    await stopCompany(contact.id, "scanned");
-  } else if (company) {
-    await d.insert(events).values({ companyId: company.id, type: "scan_completed", source: "zelfscan", externalId, payload: { ...scan, raw: undefined } }).onConflictDoNothing();
-  }
+  if (contact) await stopCompany(contact.id, "scanned");
 
   const top = findings[0];
   const who = contact ? [contact.firstName, contact.lastName].filter(Boolean).join(" ") || contact.email : null;

@@ -12,7 +12,7 @@ import { syncApollo } from "@/lib/services/sync";
 import { completeTask, addFollowupTask } from "@/lib/services/tasks";
 import { refreshSignals, recomputeCompany } from "@/lib/services/signals";
 import { STARTER_VARIANTS } from "@/lib/starter";
-import { startVibeCheck, SIGNED_STAGES } from "@/lib/services/vibecheck";
+import { startVibeCheck, clearVibeCheckRun, SIGNED_STAGES } from "@/lib/services/vibecheck";
 import { closeFreeScan, closeFreeScanTasks } from "@/lib/services/freescan";
 import { handleMeetingBooked } from "@/lib/services/events";
 import { amsterdamToIso } from "@/lib/schedule";
@@ -23,9 +23,17 @@ import { runCompanyResearch, draftHook, approveHook } from "@/lib/services/resea
 import { checkDraft, type DraftCheck } from "@/lib/ai";
 import { lintDraft, type FormatKey, type LintResult } from "@/lib/playbook";
 import { requireUser } from "@/lib/auth";
+import { safeNext } from "@/lib/session";
 import { normDomain, normEmail } from "@/lib/domain";
 import { stopCompany, stopSequence } from "@/lib/services/stop";
 
+/** Terug naar een interne pagina met extra query, en een eventuele #anker netjes achteraan. Nooit naar buiten. */
+function backWith(back: string | null | undefined, fallback: string, q: string) {
+  const safe = back && safeNext(back) !== "/" ? safeNext(back) : fallback;
+  if (!q) return safe;
+  const [path, hash] = safe.split("#");
+  return `${path}${path.includes("?") ? "&" : "?"}${q}${hash ? `#${hash}` : ""}`;
+}
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Let op: elke geëxporteerde functie hier is een publiek POST-endpoint. Begin ALTIJD met `await requireUser()`
@@ -74,6 +82,20 @@ export async function appendToList(f: FormData) {
   const add = parseList(str(f, "list") ?? "").filter((x) => !have.has(x.q.toLowerCase()));
   const list = [...(g?.importList ?? []), ...add];
   await db().update(schema.targetGroups).set({ importList: list, apolloTotal: list.length }).where(eq(schema.targetGroups.id, id));
+  revalidatePath(`/target-groups/${id}`);
+}
+
+/** Lijstregel waar Apollo alleen een gelijkende naam vond: "klopt" haalt hem bij de volgende run binnen, "verkeerd" niet. */
+export async function reviewListItem(f: FormData) {
+  await requireUser();
+  const id = str(f, "targetGroupId")!;
+  const i = int(str(f, "index"), -1, -1, 100_000);
+  const ok = str(f, "ok") === "1";
+  const [g] = await db().select().from(schema.targetGroups).where(eq(schema.targetGroups.id, id));
+  const list = [...(g?.importList ?? [])];
+  if (!list[i] || list[i].status !== "review") return;
+  list[i] = ok ? { ...list[i], status: "open", confirmed: true } : { ...list[i], status: "not_found" };
+  await db().update(schema.targetGroups).set({ importList: list }).where(eq(schema.targetGroups.id, id));
   revalidatePath(`/target-groups/${id}`);
 }
 
@@ -444,10 +466,18 @@ export async function startVibeCheckAction(f: FormData) {
 }
 
 /** Gratis pre-scan starten op basis van de aanvraag (met toestemming) via de website. */
+/** Scan zonder uitslag (Securitycheck meldde niets terug): vrijgeven zodat hij opnieuw kan. */
+export async function clearVibeCheckRunAction(f: FormData) {
+  const user = await requireUser();
+  const id = str(f, "companyId")!;
+  if (!UUID.test(id)) return;
+  await clearVibeCheckRun(id, user);
+  revalidatePath(`/companies/${id}`);
+  revalidatePath("/vibe-checks");
+}
 export async function startPrescanAction(f: FormData) {
   const user = await requireUser();
   const id = str(f, "companyId")!;
-  const back = str(f, "back") ?? `/companies/${id}`;
   let q: string;
   try {
     await startVibeCheck(id, { level: 1, agreementDate: "", startedBy: user, prescan: { ownershipVerified: f.get("ownershipVerified") === "on" } });
@@ -455,15 +485,16 @@ export async function startPrescanAction(f: FormData) {
   } catch (e) {
     q = `vcfout=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`;
   }
-  revalidatePath(back);
-  redirect(`${back}${back.includes("?") ? "&" : "?"}${q}`);
+  const to = backWith(str(f, "back"), `/companies/${id}`, q);
+  revalidatePath(to.split(/[?#]/)[0]);
+  redirect(to);
 }
 
 /** Vervolg op de uitslag van de gratis scan: gesprek vastleggen, voorstel gestuurd, of afgevallen. */
 export async function freeScanStepAction(f: FormData) {
   const user = await requireUser();
   const id = str(f, "companyId")!;
-  const back = str(f, "back") ?? `/companies/${id}`;
+  const back = backWith(str(f, "back"), `/companies/${id}`, "");
   const step = str(f, "step");
   let q = "";
   try {
@@ -479,8 +510,8 @@ export async function freeScanStepAction(f: FormData) {
   } catch (e) {
     q = `vcfout=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`;
   }
-  revalidatePath(back);
-  redirect(q ? `${back}?${q}` : back);
+  revalidatePath(back.split(/[?#]/)[0]);
+  redirect(q ? backWith(back, back, q) : back);
 }
 
 /** Nieuwe Vibe Check voor een klant die getekend heeft: bedrijf (en contact) aanmaken of vinden, fase Vibe check, scan starten. */

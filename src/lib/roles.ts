@@ -8,7 +8,7 @@ export type Role = "founder" | "tech" | "founder_tech" | "other";
 
 const TECH: [RegExp, number][] = [
   [/\b(cto|chief technology|chief technical)\b/i, 100], [/\b(technical director|technisch directeur)\b/i, 90],
-  [/\b(vp|head|director|hoofd)\b.*\b(engineering|technology|tech|software|it|product)\b/i, 80],
+  [/\b(vp|head|director|hoofd)\b.*\b(engineering|technology|tech|software|it|product(?! ?(marketing|marketeer|manager)))\b/i, 80],
   [/\b(vp|head|director|hoofd)\b.*\b(?<!business )development\b/i, 80],
   [/\b(lead|principal|staff)\b.*\b(developer|engineer|architect)\b/i, 60], [/\b(tech lead|it manager|it-manager)\b/i, 55],
 ];

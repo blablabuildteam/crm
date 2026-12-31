@@ -36,6 +36,10 @@ describe("scoreCompany", () => {
     expect(r).toMatchObject({ tier: "B", score: 4 });
     expect(r.reasons.join(" ")).toMatch(/omvang/);
   });
+  it("een filter dat ook eenmanszaken toelaat (2-200) zegt niets over de omvang", () => {
+    expect(scoreCompany(co({ enrichment: { sizeRange: "2-200" } }), []).score).toBe(0);
+    expect(scoreCompany(co({ enrichment: { sizeRange: "201-500" } }), []).score).toBe(1);
+  });
   it("C: niets bekend", () => {
     expect(scoreCompany(co(), []).tier).toBe("C");
   });

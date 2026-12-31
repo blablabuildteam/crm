@@ -27,11 +27,14 @@ export const isFreeMail = (emailOrDomain: string | null | undefined) => {
   return !!d && FREE_MAIL_DOMAINS.has(d);
 };
 
-/** Hoort dit e-mailadres bij dit domein (of een subdomein ervan)? acme.nl ↔ jan@acme.nl of jan@mail.acme.nl. */
+/**
+ * Hoort dit e-mailadres bij dit domein? acme.nl ↔ jan@acme.nl of jan@mail.acme.nl, en app.acme.nl ↔ jan@acme.nl
+ * (de app draait op een subdomein van het bedrijf). Gratis mail hoort nergens bij.
+ */
 export function emailMatchesDomain(email: string | null | undefined, domain: string | null | undefined) {
   const e = emailDomain(email), d = normDomain(domain);
   if (!e || !d || isFreeMail(e)) return false;
-  return e === d || e.endsWith(`.${d}`);
+  return e === d || e.endsWith(`.${d}`) || d.endsWith(`.${e}`);
 }
 
 /** Alleen http(s)-links uit externe data tonen (nooit javascript: of data:). */

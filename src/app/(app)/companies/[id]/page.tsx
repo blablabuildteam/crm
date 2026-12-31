@@ -5,13 +5,13 @@ import { db, schema } from "@/db";
 import { Card, Button, StageBadge, PageHeader, KV, Pill, Avatar, Field, ago, STAGE_LABEL } from "@/components/ui";
 import { FORMATS } from "@/lib/playbook";
 import type { Research } from "@/lib/ai";
-import { saveCompanyFields, researchCompanyAction, refreshSignalsAction, saveCompanySegment, startVibeCheckAction, setCompanyStage, completeTaskAction } from "../../actions";
+import { saveCompanyFields, researchCompanyAction, refreshSignalsAction, saveCompanySegment, startVibeCheckAction, clearVibeCheckRunAction, setCompanyStage, completeTaskAction } from "../../actions";
 import { LeadPanel } from "@/components/lead-panel";
 import { toMeeting } from "@/lib/freescan";
 import { eventDetail, eventLabel } from "@/lib/timeline";
 import { TIER_INFO, AUTO_PREFIXES } from "@/lib/signals";
 import { ROLE_LABEL } from "@/lib/roles";
-import { SECURITYCHECK_URL, SIGNED_STAGES, securitycheckReady } from "@/lib/services/vibecheck";
+import { RUN_STALE_HOURS, SECURITYCHECK_URL, SIGNED_STAGES, runIsStale, securitycheckReady } from "@/lib/services/vibecheck";
 
 const SEV: [string, string, "bad" | "warn" | "neutral"][] = [["critical", "kritiek", "bad"], ["high", "hoog", "bad"], ["medium", "middel", "warn"], ["low", "laag", "neutral"], ["info", "info", "neutral"]];
 
@@ -174,6 +174,11 @@ export default async function Company({ params, searchParams }: PageProps<"/comp
                   <div className="flex items-center gap-2 text-ink"><span className="h-2 w-2 animate-pulse rounded-full bg-violet-400" /> Scan loopt · niveau {co.vibeCheckRun.level} · {co.vibeCheckRun.domain}</div>
                   <div className="mt-1">Gestart {new Date(co.vibeCheckRun.startedAt).toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" })} door {co.vibeCheckRun.startedBy} · {co.vibeCheckRun.kind === "prescan" ? "toestemming" : "opdracht getekend"} {co.vibeCheckRun.agreementDate}{co.vibeCheckRun.agreementRef ? ` (${co.vibeCheckRun.agreementRef})` : ""}</div>
                   {co.vibeCheckRun.scanUrl && <a href={co.vibeCheckRun.scanUrl} target="_blank" className="mt-1 inline-block text-violet-300 hover:underline">Live volgen in Securitycheck ↗</a>}
+                  {runIsStale(co.vibeCheckRun) && <form action={clearVibeCheckRunAction} className="mt-2 flex flex-wrap items-center gap-2">
+                    <input type="hidden" name="companyId" value={id} />
+                    <span className="text-amber-200">Al meer dan {RUN_STALE_HOURS} uur geen uitslag: kijk in Securitycheck of de scan vastliep.</span>
+                    <Button variant="ghost" confirm="Deze scan vrijgeven? Komt de uitslag later alsnog binnen, dan wordt die gewoon gekoppeld.">Vrijgeven</Button>
+                  </form>}
                 </div>
               ) : !SIGNED_STAGES.includes(co.stage) ? (
                 <p className="text-xs text-faint">Een volledige Vibe Check kan pas na een getekende opdracht (voorwaarden: geen test, ook geen &quot;even snel kijken&quot;). Zet het bedrijf op fase Vibe check zodra er getekend is.</p>

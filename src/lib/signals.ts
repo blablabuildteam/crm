@@ -53,9 +53,10 @@ export function scoreCompany(co: Company, labels: string[]) {
   const reasons: string[] = [];
   let s = 0;
   const e = (co.enrichment ?? {}) as Enrichment;
-  // Geen exact aantal? Dan de bandbreedte uit het doelgroepfilter (bv. "11-200").
+  // Geen exact aantal? Dan de bandbreedte uit het doelgroepfilter (bv. "11-200"), maar alleen als die helemaal binnen
+  // één klasse valt: "2-200" kan ook een eenmanszaak zijn, dus dat telt niet.
   const [lo, hi] = (e.sizeRange ?? "").split("-").map(Number);
-  const n = co.employeeCount ?? (lo && hi && hi <= 200 ? 50 : lo && hi && hi <= 500 ? 300 : 0);
+  const n = co.employeeCount ?? (lo >= 10 && hi <= 200 ? 50 : lo > 200 && hi <= 500 ? 300 : 0);
   if (n >= 10 && n <= 200) { s += 2; reasons.push("+2 omvang 10–200 fte (budget, beslisser bereikbaar)"); }
   else if (n > 200 && n <= 500) { s += 1; reasons.push("+1 omvang 201–500 fte"); }
   else if (n > 0 && n < 10) { reasons.push("0 kleiner dan 10 fte (budget voor €4k twijfelachtig)"); }

@@ -5,6 +5,7 @@ import { notifySlack, crmUrl } from "@/lib/slack";
 import { addBusinessDays } from "@/lib/schedule";
 import { addFollowupTask } from "./tasks";
 import { closeFreeScanTasks, planResultFollowup } from "./freescan";
+import { emailMatchesDomain } from "@/lib/domain";
 
 const { companies, events } = schema;
 
@@ -19,6 +20,11 @@ export const securitycheckReady = () => !!process.env.SECURITYCHECK_SECRET;
 const PRESCAN_REF = "pre-scan via website";
 /** Fases waarin scannen mag: er is getekend. */
 export const SIGNED_STAGES = ["vibe_check", "proposal", "won"];
+/** Na een dag zonder melding van Securitycheck is een scan vrijwel zeker blijven hangen: dan mag je opnieuw starten. */
+export const RUN_STALE_HOURS = 24;
+export const runIsStale = (run: VibeCheckRun | null | undefined, now = Date.now()) => !!run && now - new Date(run.startedAt).getTime() > RUN_STALE_HOURS * 3600_000;
+/** Toestemming uit het websiteformulier is 30 dagen geldig. */
+const CONSENT_DAYS = 30;
 const host = (s: string) => s.replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[/?#]/)[0].toLowerCase();
 
 /**
@@ -30,6 +36,12 @@ export async function handleVibeCheckReport(input: VibeCheckInput & { crmCompany
   const d = db();
   const domain = host(input.domain);
   let [company] = input.crmCompanyId && /^[0-9a-f-]{36}$/i.test(input.crmCompanyId) ? await d.select().from(companies).where(eq(companies.id, input.crmCompanyId)) : [];
+  // Dan het bedrijf waar deze scan voor gestart is (de app kan op een subdomein draaien: app.acme.nl ↔ acme.nl).
+  if (!company) [company] = await d.select().from(companies).where(sql`${companies.vibeCheckRun}->>'runId' = ${input.runId}`).limit(1);
+  if (!company) {
+    const [started] = await d.select({ companyId: events.companyId }).from(events).where(and(eq(events.source, "crm"), eq(events.externalId, `${input.runId}:started`))).limit(1);
+    if (started?.companyId) [company] = await d.select().from(companies).where(eq(companies.id, started.companyId));
+  }
   if (!company) [company] = await d.select().from(companies).where(sql`lower(regexp_replace(${companies.domain}, '^www\\.', '')) = ${domain}`).limit(1);
   if (!company) [company] = await d.insert(companies).values({ name: domain, domain, labels: ["bron:vibecheck"], stage: "vibe_check" }).returning();
 
@@ -57,10 +69,13 @@ export async function handleVibeCheckReport(input: VibeCheckInput & { crmCompany
     counts: input.counts ?? {}, reportUrl: input.reportUrl ?? `${SECURITYCHECK_URL}/scans/${input.runId}`,
     finishedAt: input.finishedAt ?? new Date().toISOString(),
   };
+  if (Number.isNaN(new Date(vc.finishedAt).getTime()) || new Date(vc.finishedAt).getTime() > Date.now() + 5 * 60_000) vc.finishedAt = new Date().toISOString();
   const [ev] = await d.insert(events).values({ companyId: company.id, type: "vibe_check_report", source: "securitycheck", externalId: input.runId, payload: { ...vc, status: input.status } })
     .onConflictDoNothing().returning({ id: events.id });
+  // Een oude melding die later (opnieuw) binnenkomt, overschrijft nooit een nieuwer rapport.
+  const newer = company.vibeCheckAt && company.vibeCheck?.runId !== vc.runId && company.vibeCheckAt.getTime() > new Date(vc.finishedAt).getTime();
   await d.update(companies).set({
-    vibeCheck: vc, vibeCheckAt: new Date(vc.finishedAt), updatedAt: sql`now()`,
+    ...(newer ? {} : { vibeCheck: vc, vibeCheckAt: new Date(vc.finishedAt) }), updatedAt: sql`now()`,
     ...(company.vibeCheckRun?.runId === input.runId ? { vibeCheckRun: null } : {}),
   }).where(eq(companies.id, company.id));
   if (!ev) return { companyId: company.id, duplicate: true };
@@ -101,19 +116,26 @@ export async function startVibeCheck(companyId: string, opts: { level: 1 | 2; ag
   const d = db();
   const [co] = await d.select().from(companies).where(eq(companies.id, companyId));
   if (!co) throw new Error("Bedrijf niet gevonden");
-  if (co.vibeCheckRun) throw new Error("Er loopt al een scan voor dit bedrijf.");
+  if (co.vibeCheckRun && !runIsStale(co.vibeCheckRun)) throw new Error("Er loopt al een scan voor dit bedrijf.");
   let domain: string;
   let consentText: string;
   if (opts.prescan) {
     // Gratis pre-scan: alleen met de toestemming uit het websiteformulier, alleen niveau 1, alleen het aangevraagde domein.
     const r = co.websiteRequest;
     if (r?.kind !== "prescan" || !r.consentAt || !r.domain) throw new Error("Er is geen pre-scan-aanvraag met toestemming voor dit bedrijf.");
-    if (!r.domainMatch && !opts.prescan.ownershipVerified) throw new Error("Het e-mailadres van de aanvrager hoort niet bij het domein: bevestig eerst dat deze persoon over de app gaat.");
+    const consentAt = new Date(r.consentAt).getTime();
+    if (Number.isNaN(consentAt)) throw new Error("De toestemming heeft geen geldige datum: vraag de aanvrager het formulier opnieuw in te vullen.");
+    if (Date.now() - consentAt > CONSENT_DAYS * 864e5) throw new Error(`De toestemming is ouder dan ${CONSENT_DAYS} dagen: vraag de aanvrager het formulier opnieuw in te vullen.`);
+    // Eén toestemming, één scan. Mislukte scans tellen niet (die gaven geen rapport).
+    if (r.usedRunId && !(await scanFailed(co.id, r.usedRunId))) throw new Error("Op deze toestemming is al een gratis scan gedaan. Voor een nieuwe scan moet de aanvrager opnieuw toestemming geven.");
+    // De website zegt zelf of het e-mailadres bij het domein hoort; we rekenen het hier na, want dat bepaalt of we mogen scannen.
+    const matches = emailMatchesDomain(r.email, r.domain);
+    if (!matches && !opts.prescan.ownershipVerified) throw new Error("Het e-mailadres van de aanvrager hoort niet bij het domein: bevestig eerst dat deze persoon over de app gaat.");
     domain = host(r.domain);
     opts = { ...opts, level: 1, agreementDate: r.consentAt.slice(0, 10), agreementRef: PRESCAN_REF };
     consentText = `Gratis pre-scan aangevraagd via blablabuild.com/vibe-check door ${r.name} (${r.email}) op ${r.consentAt}`
       + `${r.consentIp ? ` vanaf IP ${r.consentIp}` : ""}, toestemmingstekst versie ${r.consentVersion ?? "onbekend"}. Toestemming voor niveau 1 (passief) op ${domain}. `
-      + `Eigenaarschap: ${r.domainMatch ? "e-mailadres hoort bij het domein" : `handmatig bevestigd door ${opts.startedBy}`}. Gestart door ${opts.startedBy} vanuit het CRM.`;
+      + `Eigenaarschap: ${matches ? "e-mailadres hoort bij het domein" : `handmatig bevestigd door ${opts.startedBy}`}. Gestart door ${opts.startedBy} vanuit het CRM.`;
   } else {
     if (!SIGNED_STAGES.includes(co.stage)) throw new Error("Scannen mag pas na een getekende opdracht: zet het bedrijf eerst op fase Vibe check.");
     if (!co.domain) throw new Error("Dit bedrijf heeft geen domein.");
@@ -141,8 +163,25 @@ export async function startVibeCheck(companyId: string, opts: { level: 1 | 2; ag
     kind: opts.prescan ? "prescan" : "full", runId: body.runId, domain, level: opts.level, startedAt: new Date().toISOString(), startedBy: opts.startedBy,
     agreementDate: opts.agreementDate, agreementRef: opts.agreementRef ?? null, scanUrl: body.scanUrl ?? `${SECURITYCHECK_URL}/scans/${body.runId}`,
   };
-  await d.update(companies).set({ vibeCheckRun: run, updatedAt: sql`now()` }).where(eq(companies.id, co.id));
+  await d.update(companies).set({
+    vibeCheckRun: run, updatedAt: sql`now()`,
+    ...(opts.prescan && co.websiteRequest ? { websiteRequest: { ...co.websiteRequest, usedRunId: run.runId } } : {}),
+  }).where(eq(companies.id, co.id));
   await d.insert(events).values({ companyId: co.id, type: "vibe_check_started", source: "crm", externalId: `${body.runId}:started`, payload: { ...run, consent: consentText } }).onConflictDoNothing();
   if (opts.prescan) await closeFreeScanTasks(co.id);
   return run;
+}
+
+async function scanFailed(companyId: string, runId: string) {
+  const [f] = await db().select({ id: events.id }).from(events).where(and(eq(events.companyId, companyId), eq(events.externalId, `${runId}:failed`))).limit(1);
+  return !!f;
+}
+
+/** Scan blijft hangen (geen melding van Securitycheck): handmatig vrijgeven, zodat je opnieuw kunt starten. */
+export async function clearVibeCheckRun(companyId: string, by: string) {
+  const d = db();
+  const [co] = await d.select().from(companies).where(eq(companies.id, companyId));
+  if (!co?.vibeCheckRun) return;
+  await d.update(companies).set({ vibeCheckRun: null, updatedAt: sql`now()` }).where(eq(companies.id, companyId));
+  await d.insert(events).values({ companyId, type: "note", source: "manual", payload: { note: `Lopende scan ${co.vibeCheckRun.runId} vrijgegeven (geen uitslag ontvangen)`, by } });
 }

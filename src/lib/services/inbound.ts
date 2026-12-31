@@ -8,9 +8,10 @@ import { human, isOpenRequest } from "@/lib/requests";
 import { recordEvent, advanceStage } from "./events";
 import { addFollowupTask } from "./tasks";
 import { stopCompany } from "./stop";
+import { emailMatchesDomain, isFreeMail } from "@/lib/domain";
 
 const { contacts, companies } = schema;
-const FREE_MAIL = /@(gmail|googlemail|hotmail|outlook|live|icloud|me|yahoo|ziggo|kpnmail|proton|protonmail)\./i;
+const FREE_MAIL = { test: (email: string) => isFreeMail(email) };
 /** Hosting waar iedereen een subdomein heeft: daar zegt het hoofddomein niets over het bedrijf. */
 const SHARED_HOST = /(^|\.)(vercel\.app|netlify\.app|lovable\.app|lovableproject\.com|bolt\.host|replit\.app|repl\.co|web\.app|firebaseapp\.com|herokuapp\.com|pages\.dev|workers\.dev|github\.io|onrender\.com|fly\.dev|azurewebsites\.net|base44\.app)$/;
 /** app.klant.acme.nl → [klant.acme.nl, acme.nl] */
@@ -29,13 +30,16 @@ export async function handleWebsiteRequest(input: Omit<WebsiteRequest, "at"> & {
   const d = db();
   const email = input.email.trim().toLowerCase();
   const domain = hostOf(input.domain) ?? (!FREE_MAIL.test(email) ? email.split("@")[1] : undefined);
-  const req: WebsiteRequest = { ...input, email, domain: domain ?? null, at: input.at ?? new Date().toISOString() };
+  // Of het e-mailadres bij het domein hoort, rekenen we zelf (de website kan zich vergissen): dat bepaalt of we mogen scannen.
+  const domainMatch = input.domain ? emailMatchesDomain(email, hostOf(input.domain)) : (input.domainMatch ?? null);
+  const at = input.at && !Number.isNaN(new Date(input.at).getTime()) ? new Date(input.at).toISOString() : new Date().toISOString();
+  const req: WebsiteRequest = { ...input, email, domain: domain ?? null, domainMatch, at };
 
   let [contact] = input.ref ? await d.select().from(contacts).where(eq(contacts.refCode, input.ref)).limit(1) : [];
   if (!contact) [contact] = await d.select().from(contacts).where(eq(contacts.email, email)).limit(1);
   let [company] = contact?.companyId ? await d.select().from(companies).where(eq(companies.id, contact.companyId)) : [];
   // Eerst het exacte domein. Daarna het maildomein (als dat erbij hoort) en het hoofddomein: app.acme.nl hoort bij acme.nl.
-  const mailDomain = !FREE_MAIL.test(email) && (input.domainMatch || !input.domain) ? email.split("@")[1] : undefined;
+  const mailDomain = !FREE_MAIL.test(email) && (domainMatch || !input.domain) ? email.split("@")[1] : undefined;
   for (const candidate of [domain, mailDomain, ...parents(domain)]) {
     if (!company && candidate) [company] = await d.select().from(companies).where(sql`lower(regexp_replace(${companies.domain}, '^www\\.', '')) = ${candidate}`).limit(1);
   }
@@ -56,7 +60,7 @@ export async function handleWebsiteRequest(input: Omit<WebsiteRequest, "at"> & {
   // Ook een aanvraag van een onbevestigde afzender verdringt geen openstaande pre-scan van iemand die wel bij het domein hoort.
   const current = company.websiteRequest;
   const openPrescan = current?.kind === "prescan" && (isOpenRequest(company) || Boolean(company.vibeCheckRun));
-  const keepPrescan = openPrescan && (input.kind === "call" || (Boolean(current?.domainMatch) && !input.domainMatch));
+  const keepPrescan = openPrescan && (input.kind === "call" || (Boolean(current?.domainMatch) && !domainMatch));
   await d.update(companies).set({ websiteRequest: keepPrescan ? company.websiteRequest : req, labels, updatedAt: sql`now()` }).where(eq(companies.id, company.id));
 
   const ev = contact ? await recordEvent({ contactId: contact.id, type: "website_request", source: "website", externalId: input.leadId, payload: req }) : null;

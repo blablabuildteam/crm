@@ -5,6 +5,7 @@ import * as apollo from "@/lib/apollo";
 import { refreshSignals } from "./signals";
 import { factsFromFilters } from "@/lib/signals";
 import { exclusionReason } from "@/lib/exclusions";
+import { normDomain } from "@/lib/domain";
 import { DECISION_MAKER_FILTERS, pickDecisionMakers, roleOf } from "@/lib/roles";
 
 const { companies, contacts, targetGroupMembers, targetGroups, suppressions } = schema;
@@ -30,19 +31,35 @@ async function ingestOrgs(group: Group, organizations: apollo.ApolloOrg[], opts:
   const excluded: string[] = [];
   const idByOrg = new Map<string, string>();
   const idByName = new Map<string, string>();
+  /** Alle bedrijven die in de doelgroep kwamen (ook klanten zonder personen-lookup), voor de lijststatus. */
+  const linkedByOrg = new Map<string, string>();
+  const skipped: string[] = [];
+  const suppressedDomains = new Set((await d.select({ domain: suppressions.domain }).from(suppressions).where(isNotNull(suppressions.domain))).map((r) => r.domain!));
   for (const o of organizations) {
+    const dom = normDomain(o.primary_domain) || null;
     // Security-/pentestbedrijven nooit binnenhalen (geen credits, geen mail), en het domein blokkeren.
     const why = exclusionReason(o);
     if (why) {
       excluded.push(o.name);
-      const dom = o.primary_domain?.toLowerCase();
-      if (dom && !(await d.select({ id: suppressions.id }).from(suppressions).where(eq(suppressions.domain, dom)).limit(1)).length)
-        await d.insert(suppressions).values({ domain: dom, reason: `uitgesloten: ${why}` });
+      if (dom) await suppressDomain(dom, `uitgesloten: ${why}`);
       continue;
+    }
+    // Geblokkeerd domein (klant, partner, concurrent, afgemeld): niet binnenhalen.
+    if (dom && suppressedDomains.has(dom)) { skipped.push(o.name); continue; }
+    // Staat dit bedrijf al in het CRM onder hetzelfde domein (website-aanvraag, zelfscan, handmatig)? Dan dat record
+    // gebruiken in plaats van een dubbel bedrijf aan te maken.
+    if (dom) {
+      const [same] = await d.select({ id: companies.id, apolloOrgId: companies.apolloOrgId }).from(companies)
+        .where(sql`lower(regexp_replace(${companies.domain}, '^www\.', '')) = ${dom}`).limit(1);
+      if (same && same.apolloOrgId !== o.id) {
+        if (!same.apolloOrgId && !(await d.select({ id: companies.id }).from(companies).where(eq(companies.apolloOrgId, o.id)).limit(1)).length)
+          await d.update(companies).set({ apolloOrgId: o.id, updatedAt: sql`now()` }).where(eq(companies.id, same.id));
+        else { await linkExisting(same.id); linkedByOrg.set(o.id, same.id); continue; }
+      }
     }
     const x = extra?.get(o.id);
     const [row] = await d.insert(companies).values({
-      apolloOrgId: o.id, name: o.name, domain: o.primary_domain ?? null, industry: o.industry ?? null,
+      apolloOrgId: o.id, name: o.name, domain: dom, industry: o.industry ?? null,
       employeeCount: o.estimated_num_employees ?? null, country: o.country ?? null, city: o.city ?? null,
       linkedinUrl: o.linkedin_url ?? null,
       ...(x?.trigger ? { trigger: x.trigger, triggerType: "media", triggerUrl: x.triggerUrl ?? null } : {}),
@@ -62,15 +79,20 @@ async function ingestOrgs(group: Group, organizations: apollo.ApolloOrg[], opts:
           funding: o.total_funding_printed, fundingStage: o.latest_funding_stage, lastFundingDate: o.latest_funding_round_date, ...facts,
         })}::jsonb`,
       },
-    }).returning({ id: companies.id });
-    idByOrg.set(o.id, row.id);
-    idByName.set(o.name.trim().toLowerCase(), row.id);
-    await d.insert(targetGroupMembers).values({ targetGroupId: group.id, companyId: row.id }).onConflictDoNothing();
-    const add = [groupLabel, x?.label].filter(Boolean) as string[];
-    if (add.length) await d.update(companies).set({ labels: sql`array(select distinct unnest(${companies.labels} || ${`{${add.join(",")}}`}::text[]) order by 1)` }).where(eq(companies.id, row.id));
+    }).returning({ id: companies.id, stage: companies.stage });
+    await linkExisting(row.id, x?.label);
+    linkedByOrg.set(o.id, row.id);
+    // Al klant of in gesprek: wel in de doelgroep, maar geen credits aan personen.
+    if (!CUSTOMER_STAGES.includes(row.stage)) { idByOrg.set(o.id, row.id); idByName.set(o.name.trim().toLowerCase(), row.id); }
+  }
+
+  async function linkExisting(companyId: string, label?: string) {
+    await d.insert(targetGroupMembers).values({ targetGroupId: group.id, companyId }).onConflictDoNothing();
+    const add = [groupLabel, label].filter(Boolean) as string[];
+    if (add.length) await d.update(companies).set({ labels: sql`array(select distinct unnest(${companies.labels} || ${`{${add.join(",")}}`}::text[]) order by 1)` }).where(eq(companies.id, companyId));
     companyCount++;
   }
-  if (!idByOrg.size) return { companyCount, contactCount, revealed, excluded, idByOrg };
+  if (!idByOrg.size) return { companyCount, contactCount, revealed, excluded, skipped, idByOrg, linkedByOrg };
 
   // Publieke signalen: DNS-mailcheck, stack-labels en tier (geen request naar de website zelf)
   await refreshSignals([...idByOrg.values()]).catch((e) => console.error("[sourcing] signals", e));
@@ -102,6 +124,18 @@ async function ingestOrgs(group: Group, organizations: apollo.ApolloOrg[], opts:
     if (!companyId) continue;
     // bulk_match levert het volledige bedrijfsprofiel mee: gratis aanvullen wat de bedrijfszoeker niet gaf.
     const o = p.organization;
+    // Het volledige profiel kan alsnog verraden dat het een security-bedrijf is: dan stoppen we hier.
+    const lateWhy = o ? exclusionReason(o) : null;
+    if (lateWhy) {
+      if (!filled.has(companyId)) {
+        filled.add(companyId);
+        excluded.push(o?.name ?? "?");
+        const [co] = await d.update(companies).set({ stage: "do_not_contact", labels: sql`array(select distinct unnest(${companies.labels} || '{uitgesloten:security}'::text[]) order by 1)`, updatedAt: sql`now()` })
+          .where(eq(companies.id, companyId)).returning({ domain: companies.domain });
+        if (co?.domain) await suppressDomain(normDomain(co.domain) ?? "", `uitgesloten: ${lateWhy}`);
+      }
+      continue;
+    }
     if (o && !filled.has(companyId) && (o.estimated_num_employees || o.industry || o.keywords?.length)) {
       filled.add(companyId);
       await d.update(companies).set({
@@ -130,7 +164,15 @@ async function ingestOrgs(group: Group, organizations: apollo.ApolloOrg[], opts:
     });
     contactCount++;
   }
-  return { companyCount, contactCount, revealed, excluded, idByOrg };
+  return { companyCount, contactCount, revealed, excluded, skipped, idByOrg, linkedByOrg };
+}
+
+const CUSTOMER_STAGES = ["positive", "vibe_check", "proposal", "won", "lost", "do_not_contact"];
+
+async function suppressDomain(domain: string, reason: string) {
+  const d = db();
+  if (!domain || (await d.select({ id: suppressions.id }).from(suppressions).where(eq(suppressions.domain, domain)).limit(1)).length) return;
+  await d.insert(suppressions).values({ domain, reason });
 }
 
 /**
@@ -147,12 +189,13 @@ export async function sourceTargetGroup(targetGroupId: string, opts: { pages?: n
 
   let companyCount = 0, contactCount = 0, revealed = 0, timedOut = false;
   const excluded: string[] = [];
-  let total = group.apolloTotal, lastPage = group.sourcedPages;
+  let total = group.apolloTotal, lastPage = group.sourcedPages ?? 0;
   const started = Date.now();
   // Verder waar de vorige run stopte, zodat elke klik nieuwe bedrijven oplevert.
   // Groepen van vóór het bijhouden van pagina's: schat de positie uit het aantal bedrijven.
+  // "Opnieuw beginnen" zet 0 (echt vanaf pagina 1); null betekent: nooit bijgehouden.
   let start = group.sourcedPages;
-  if (!start) {
+  if (start == null) {
     const [{ n }] = await d.select({ n: sql<number>`count(*)::int` }).from(targetGroupMembers).where(eq(targetGroupMembers.targetGroupId, targetGroupId));
     start = Math.floor(n / (opts.perPage ?? 25));
   }
@@ -207,14 +250,17 @@ async function sourceFromList(group: Group, opts: { pages?: number; people?: apo
     if (Date.now() - started > 120_000) { timedOut = true; break; }
     const { org, exact } = await findOrg(it.q);
     if (!org) { list[i] = { ...it, status: "not_found" }; continue; }
-    list[i] = { ...it, matched: org.name, matchedDomain: org.primary_domain, exact };
+    // Alleen een gelijkende naam: eerst laten bevestigen, anders onthullen we credits op het verkeerde bedrijf.
+    const sure = exact || (it.confirmed && (!it.matchedDomain || it.matchedDomain === org.primary_domain));
+    list[i] = { ...it, matched: org.name, matchedDomain: org.primary_domain, exact, status: sure ? "open" : "review" };
+    if (!sure) continue;
     if (!rowOf.has(org.id)) orgs.push(org);
     rowOf.set(org.id, [...(rowOf.get(org.id) ?? []), i]);
     extra.set(org.id, { trigger: it.hook, triggerUrl: it.url });
   }
   const r = await ingestOrgs(group, orgs, opts, extra);
   for (const [orgId, idxs] of rowOf) for (const i of idxs) {
-    const companyId = r.idByOrg.get(orgId);
+    const companyId = r.linkedByOrg.get(orgId);
     list[i] = { ...list[i], status: companyId ? "found" : "excluded", companyId };
   }
   await d.update(targetGroups).set({ importList: list, apolloTotal: list.length }).where(eq(targetGroups.id, group.id));

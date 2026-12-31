@@ -8,6 +8,8 @@ describe("roleOf", () => {
     ["CTO", "tech"], ["Chief Technology Officer", "tech"], ["Head of Engineering", "tech"], ["Head of Development", "tech"], ["Head of Product", "tech"],
     ["Lead Developer", "tech"], ["IT Manager", "tech"],
     ["Co-Founder & CTO", "founder_tech"], ["Cofounder/CTO", "founder_tech"], ["Founder and Chief Technology Officer", "founder_tech"],
+    ["Director of Product Marketing", "other"],
+    ["Head of Product", "tech"],
     ["Content Director", "other"], ["Associate Creative Director", "other"], ["Director of Business Development", "other"], ["Marketing Manager", "other"],
     ["", "other"], [null, "other"],
   ])("%s → %s", (title, role) => {

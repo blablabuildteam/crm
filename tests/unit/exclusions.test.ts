@@ -10,6 +10,8 @@ describe("exclusionReason: security-bedrijven benaderen we nooit", () => {
     [{ name: "Z", keywords: ["DevSecOps"] }],
     [{ name: "Q", short_description: "Managed security services and incident response" }],
     [{ name: "R", keywords: ["cybersecurity"] }],
+    [{ name: "S", keywords: ["pentesting"] }],
+    [{ name: "T", short_description: "Red teaming for enterprises" }],
   ])("sluit uit: %j", (org) => {
     expect(exclusionReason(org)).toMatch(/^security-bedrijf \(/);
   });
@@ -20,6 +22,8 @@ describe("exclusionReason: security-bedrijven benaderen we nooit", () => {
     [{ name: "Mollie", industry: "financial services", keywords: ["payments", "fintech"] }],
     [{ name: "Bol", short_description: null, keywords: null }],
     [{}],
+    [{ name: "Studio", short_description: "A tailored team for your next product" }],
+    [{ name: "Beta", short_description: "Open testing of new features with real users" }],
   ])("laat door: %j", (org) => {
     expect(exclusionReason(org)).toBeNull();
   });
